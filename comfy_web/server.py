@@ -116,8 +116,11 @@ FAVORITES = os.path.join(DATA_DIR, "favorites.json")
 CLEANUP_STATE = os.path.join(DATA_DIR, "library_cleanup.json")
 BACKUP_DIR = os.path.join(DATA_DIR, "backups")
 THUMB_DIR = os.path.join(DATA_DIR, "thumbs")
+UPDATES_FILE = os.path.join(DATA_DIR, "updates.json")
+UPDATE_FILES_DIR = os.path.join(DATA_DIR, "updates")
 os.makedirs(THUMB_DIR, exist_ok=True)
 os.makedirs(BACKUP_DIR, exist_ok=True)
+os.makedirs(UPDATE_FILES_DIR, exist_ok=True)
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(DEFAULTS["workflow_dir"], exist_ok=True)
 
@@ -722,6 +725,155 @@ class Store:
         with _lock:
             self.items = [i for i in self.items if i.get("prompt_id") != prompt_id]
             self.save()
+
+
+MAX_UPDATE_BYTES = 300 * 1024 * 1024        # 更新附件单个上限 300MB
+UPDATE_IMG_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".avif"}
+UPDATE_VID_EXT = {".mp4", ".webm", ".mov", ".m4v", ".mkv", ".avi"}
+UPDATE_DOC_EXT = {".pdf", ".txt", ".md", ".markdown", ".csv", ".tsv", ".json",
+                  ".xlsx", ".xls", ".docx", ".doc", ".pptx", ".ppt", ".zip",
+                  ".rar", ".7z", ".log", ".srt", ".yaml", ".yml"}
+UPDATE_FILE_EXT = UPDATE_IMG_EXT | UPDATE_VID_EXT | UPDATE_DOC_EXT
+UPDATE_TAGS = ("新增", "优化", "修复", "调整", "文档")
+
+
+class UpdateStore:
+    """站内更新记录：手动维护的表格型变更日志，附件独立落盘。"""
+
+    def __init__(self):
+        self.items = []
+        self.load()
+
+    def load(self):
+        if os.path.exists(UPDATES_FILE):
+            try:
+                with open(UPDATES_FILE, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                rows = data.get("items", []) if isinstance(data, dict) else (data or [])
+                self.items = [self._normalize(r) for r in rows if isinstance(r, dict)]
+            except Exception:                    # noqa: BLE001
+                self.items = []
+        self.sort()
+
+    def save(self):
+        tmp = UPDATES_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"items": self.items}, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, UPDATES_FILE)
+
+    def sort(self):
+        self.items.sort(key=lambda x: (str(x.get("date") or ""),
+                                       float(x.get("updated") or 0)), reverse=True)
+
+    def get(self, uid):
+        return next((i for i in self.items if i.get("id") == uid), None)
+
+    def _normalize_attachment(self, a):
+        if not isinstance(a, dict):
+            return None
+        fname = os.path.basename(str(a.get("file") or "").replace("\\", "/"))
+        if not fname or fname != str(a.get("file") or ""):
+            return None
+        path = os.path.join(UPDATE_FILES_DIR, fname)
+        if not os.path.isfile(path):
+            return None
+        ext = os.path.splitext(fname)[1].lower()
+        kind = "image" if ext in UPDATE_IMG_EXT else ("video" if ext in UPDATE_VID_EXT else "file")
+        return {
+            "name": str(a.get("name") or fname)[:180],
+            "file": fname,
+            "mime": str(a.get("mime") or mimetypes.guess_type(fname)[0]
+                        or "application/octet-stream")[:120],
+            "size": int(os.path.getsize(path)),
+            "kind": kind,
+        }
+
+    def _normalize(self, r):
+        uid = str(r.get("id") or "")
+        atts = [self._normalize_attachment(a) for a in (r.get("attachments") or [])]
+        return {
+            "id": uid,
+            "date": str(r.get("date") or "")[:10],
+            "version": str(r.get("version") or "")[:40],
+            "title": str(r.get("title") or "")[:160],
+            "tags": [str(t)[:12] for t in (r.get("tags") or []) if str(t).strip()][:6],
+            "content": str(r.get("content") or "")[:8000],
+            "attachments": [a for a in atts if a][:24],
+            "created": float(r.get("created") or 0),
+            "updated": float(r.get("updated") or 0),
+        }
+
+    def save_record(self, data, uid=None):
+        date = str(data.get("date") or "").strip()
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
+            raise ValueError("日期格式应为 YYYY-MM-DD")
+        try:
+            time.strptime(date, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError("日期不存在")
+        title = str(data.get("title") or "").strip()
+        content = str(data.get("content") or "").strip()
+        if not title and not content:
+            raise ValueError("标题和内容至少填一项")
+        atts = [self._normalize_attachment(a) for a in (data.get("attachments") or [])]
+        atts = [a for a in atts if a][:24]
+        with _lock:
+            now = time.time()
+            old = self.get(uid) if uid else None
+            if old:
+                item = old
+            else:
+                item = {"id": "up_" + uuid.uuid4().hex[:12], "created": now}
+                self.items.append(item)
+            item.update({
+                "date": date,
+                "version": str(data.get("version") or "").strip()[:40],
+                "title": title[:160],
+                "tags": [str(t)[:12] for t in (data.get("tags") or [])
+                         if str(t).strip() in UPDATE_TAGS][:6],
+                "content": content[:8000],
+                "attachments": atts,
+                "updated": now,
+            })
+            item.setdefault("created", now)
+            self.sort()
+            self.save()
+            return copy.deepcopy(item)
+
+    def drop(self, uid):
+        with _lock:
+            target = self.get(uid)
+            if not target:
+                return False
+            self.items = [i for i in self.items if i.get("id") != uid]
+            keep_files = {a.get("file") for i in self.items for a in (i.get("attachments") or [])}
+            for a in (target.get("attachments") or []):
+                fname = str(a.get("file") or "")
+                if fname and fname not in keep_files:
+                    try:
+                        os.remove(os.path.join(UPDATE_FILES_DIR, os.path.basename(fname)))
+                    except OSError:
+                        pass
+            self.save()
+            return True
+
+
+UPDATES = UpdateStore()
+
+
+def update_file_kind(path):
+    ext = os.path.splitext(path)[1].lower()
+    if ext in UPDATE_IMG_EXT:
+        return "image"
+    if ext in UPDATE_VID_EXT:
+        return "video"
+    return "file"
+
+
+def clean_update_filename(name):
+    base = os.path.basename(str(name or "").replace("\\", "/")).strip()
+    base = re.sub(r"[\x00-\x1f<>:\"/\\|?*]+", "_", base)
+    return base[:160]
 
 
 class FavoriteStore:
@@ -1833,6 +1985,56 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _serve_update_file(self, q):
+        name = clean_update_filename((q.get("name") or [""])[0])
+        if not name:
+            return self._json({"error": "缺少文件名"}, 400)
+        path = os.path.join(UPDATE_FILES_DIR, name)
+        if not os.path.isfile(path):
+            return self._json({"error": "文件不存在"}, 404)
+        size = os.path.getsize(path)
+        ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        rng = (self.headers.get("Range") or "").strip()
+        start, end = 0, size - 1
+        code = 200
+        m = re.match(r"^bytes=(\d*)-(\d*)$", rng)
+        if m and size:
+            start = int(m.group(1) or 0)
+            if m.group(2):
+                end = int(m.group(2))
+            end = min(end, size - 1)
+            if start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self._cors()
+                self.end_headers()
+                return
+            code = 206
+        length = max(0, end - start + 1)
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Accept-Ranges", "bytes")
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Disposition",
+                         "inline; filename*=UTF-8''" + urllib.parse.quote(name))
+        self.send_header("Cache-Control", "private, max-age=604800")
+        self._cors()
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with open(path, "rb") as f:
+            f.seek(start)
+            left = length
+            while left > 0:
+                chunk = f.read(min(65536, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
+
     # ---------- 原版 ComfyUI 反代（给「工作流控制」页用） ----------
     def _redirect(self, to):
         self.send_response(302)
@@ -2092,6 +2294,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/favorites":
                 return self._json({"items": FAV.items})
 
+            if path == "/api/updates":
+                return self._json({"items": UPDATES.items})
+
+            if path == "/api/update-file":
+                return self._serve_update_file(q)
+
             if path == "/api/ai/state":
                 return self._json(probe_ai())
 
@@ -2309,6 +2517,61 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as e:
                     return self._json({"error": str(e)}, 400)
                 return self._json({"ok": True, "item": item})
+
+            if path == "/api/updates/upload":
+                name = clean_update_filename((q.get("name") or [""])[0])
+                ext = os.path.splitext(name)[1].lower()
+                if not name or ext not in UPDATE_FILE_EXT:
+                    return self._json({"error": "不支持的文件类型"}, 400)
+                n = int(self.headers.get("Content-Length") or 0)
+                if n <= 0:
+                    return self._json({"error": "文件是空的"}, 400)
+                if n > MAX_UPDATE_BYTES:
+                    return self._json({"error": "单个附件不能超过 300MB"}, 413)
+                stem = re.sub(r"[^\w\u4e00-\u9fff.-]+", "_",
+                              os.path.splitext(name)[0])[:80] or "file"
+                fname = uuid.uuid4().hex[:12] + "-" + stem + ext
+                path_dst = os.path.join(UPDATE_FILES_DIR, fname)
+                try:
+                    left = n
+                    with open(path_dst, "wb") as f:
+                        while left > 0:
+                            chunk = self.rfile.read(min(65536, left))
+                            if not chunk:
+                                break
+                            f.write(chunk)
+                            left -= len(chunk)
+                    if left > 0:
+                        raise IOError("上传中断")
+                except Exception as e:               # noqa: BLE001
+                    try:
+                        os.remove(path_dst)
+                    except OSError:
+                        pass
+                    return self._json({"error": f"上传失败：{e}"}, 500)
+                att = {
+                    "name": name,
+                    "file": fname,
+                    "mime": mimetypes.guess_type(name)[0] or "application/octet-stream",
+                    "size": n,
+                    "kind": update_file_kind(fname),
+                }
+                return self._json({"ok": True, "attachment": att})
+
+            if path == "/api/updates/save":
+                p = self._payload()
+                try:
+                    item = UPDATES.save_record(p, p.get("id") or None)
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
+                return self._json({"ok": True, "item": item})
+
+            if path == "/api/updates/delete":
+                p = self._payload()
+                uid = p.get("id") or ""
+                if not uid:
+                    return self._json({"error": "缺少 id"}, 400)
+                return self._json({"ok": UPDATES.drop(uid)})
 
             if path == "/api/doc/delete":
                 p = self._payload()

@@ -25,6 +25,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import socket
 import sys
 import threading
@@ -97,10 +98,9 @@ DEFAULTS = {
     "sync_from_comfy": bool(_CFG.get("sync_from_comfy", True)),
     # 资产库历史卡片自动清理：只删工作台 records.json 里的记录，
     # 不动收藏夹快照，也绝不删除 ComfyUI 上的原文件。
-    "library_keep_days": float(os.environ.get("CW_LIBRARY_KEEP_DAYS")
-                               or _CFG.get("library_keep_days") or 7),
-    "library_max_items": int(os.environ.get("CW_LIBRARY_MAX_ITEMS")
-                             or _CFG.get("library_max_items") or 200),
+    # 范围：今天之前的卡片全部清掉，只保留今天生成的和收藏的。
+    "library_max_items": int(os.environ.get("CW_LIBRARY_MAX_ITEMS",
+                                           _CFG.get("library_max_items", 0)) or 0),
     "library_cleanup_hours": float(os.environ.get("CW_LIBRARY_CLEANUP_HOURS")
                                    or _CFG.get("library_cleanup_hours") or 168),
     "library_cleanup_enabled": (
@@ -113,8 +113,11 @@ DEFAULTS = {
 DATA_DIR = os.path.join(HERE, "data")
 RECORDS = os.path.join(DATA_DIR, "records.json")
 FAVORITES = os.path.join(DATA_DIR, "favorites.json")
+CLEANUP_STATE = os.path.join(DATA_DIR, "library_cleanup.json")
+BACKUP_DIR = os.path.join(DATA_DIR, "backups")
 THUMB_DIR = os.path.join(DATA_DIR, "thumbs")
 os.makedirs(THUMB_DIR, exist_ok=True)
+os.makedirs(BACKUP_DIR, exist_ok=True)
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(DEFAULTS["workflow_dir"], exist_ok=True)
 
@@ -129,6 +132,7 @@ SIZE_FIRST = ("ResolutionSelector",)
 DURATION_SOURCES = ("PrimitiveFloat", "PrimitiveInt", "PrimitiveNumber", "Float", "INTConstant")
 
 _lock = threading.Lock()
+_cleanup_lock = threading.Lock()
 
 # ============================ 首页公告 ============================
 NOTICE_FILE = os.path.join(DATA_DIR, "notice.json")
@@ -1197,29 +1201,52 @@ STORE = Store()
 FAV = FavoriteStore()
 
 
-def prune_library(reason="auto"):
+def _start_of_today():
+    lt = time.localtime()
+    return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+
+
+def _backup_records():
+    """清理前把 records.json 备份一份，只保留最近 5 份。"""
+    try:
+        if not os.path.exists(RECORDS):
+            return None
+        name = "records-" + time.strftime("%Y%m%d-%H%M%S") + ".json"
+        dst = os.path.join(BACKUP_DIR, name)
+        shutil.copy2(RECORDS, dst)
+        olds = sorted(f for f in os.listdir(BACKUP_DIR) if f.startswith("records-"))
+        for f in olds[:-5]:
+            try:
+                os.remove(os.path.join(BACKUP_DIR, f))
+            except OSError:
+                pass
+        return dst
+    except Exception:                          # noqa: BLE001
+        return None
+
+
+def prune_library(reason="auto", dry=False):
     """清理工作台里的历史卡片，只改 records.json。
 
+    范围：今天之前生成的卡片全部删除，只保留今天生成的和收藏的。
     - 收藏夹里的记录永不删除（快照另存在 favorites.json）
-    - 只删 status=done 且超过保留天数的记录
-    - 再按条数上限保留最新的非收藏记录，防止首页越开越卡
+    - 正在排队/生成的保留，避免打断任务
     - 不调用 ComfyUI，不删除任何图片/视频原文件
     """
     fav = FAV.ids()
-    days = float(DEFAULTS.get("library_keep_days") or 0)
-    cutoff = time.time() - days * 86400 if days > 0 else 0
+    midnight = _start_of_today()
     max_items = int(DEFAULTS.get("library_max_items") or 0)
     with _lock:
         current = list(STORE.items)
-        keep, dropped_age = [], 0
+        keep, dropped_old = [], 0
         for it in current:
             pid = str(it.get("prompt_id") or "")
             st = it.get("status")
             if pid in fav or st in ("queued", "running"):
                 keep.append(it)
                 continue
-            if cutoff and st == "done" and float(it.get("created") or 0) < cutoff:
-                dropped_age += 1
+            if float(it.get("created") or 0) < midnight:
+                dropped_old += 1
                 continue
             keep.append(it)
         dropped_limit = 0
@@ -1232,31 +1259,63 @@ def prune_library(reason="auto"):
                 drop_ids = {str(x.get("prompt_id") or "") for x in oldest}
                 keep = [it for it in keep if str(it.get("prompt_id") or "") not in drop_ids]
                 dropped_limit = len(drop_ids)
-        if dropped_age or dropped_limit:
+        if (dropped_old or dropped_limit) and not dry:
+            _backup_records()
             STORE.items = keep
             STORE.save()
     return {
-        "ok": True, "reason": reason,
-        "removed": dropped_age + dropped_limit,
-        "removed_age": dropped_age, "removed_limit": dropped_limit,
+        "ok": True, "reason": reason, "dry": bool(dry),
+        "removed": dropped_old + dropped_limit,
+        "removed_old": dropped_old, "removed_limit": dropped_limit,
         "kept": len(keep), "favorites": len(fav),
-        "keep_days": days, "max_items": max_items,
+        "keep_after": int(midnight), "max_items": max_items,
     }
 
 
+def _cleanup_last():
+    try:
+        with open(CLEANUP_STATE, "r", encoding="utf-8") as f:
+            return float((json.load(f) or {}).get("last_run") or 0)
+    except Exception:                          # noqa: BLE001
+        return 0
+
+
+def _mark_cleanup(ts=None):
+    ts = time.time() if ts is None else ts
+    with _cleanup_lock:
+        tmp = CLEANUP_STATE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"last_run": ts}, f)
+        os.replace(tmp, CLEANUP_STATE)
+
+
 def _library_cleanup_loop():
-    time.sleep(3)
+    time.sleep(5)
     while True:
         try:
-            if DEFAULTS.get("library_cleanup_enabled", True):
-                info = prune_library("auto")
-                if info.get("removed"):
-                    print(f"[library] 自动清理 {info['removed']} 条历史卡片，"
-                          f"收藏保留 {info['favorites']} 条", flush=True)
+            if not DEFAULTS.get("library_cleanup_enabled", True):
+                time.sleep(3600)
+                continue
+            hours = float(DEFAULTS.get("library_cleanup_hours") or 168)
+            last = _cleanup_last()
+            if not last:
+                # 首次部署不立刻清空历史，先记下起点，一个周期后再自动清
+                _mark_cleanup()
+                last = time.time()
+            wait = last + hours * 3600 - time.time()
+            if wait > 0:
+                time.sleep(min(wait, 3600))
+                continue
+            info = prune_library("auto")
+            _mark_cleanup()
+            print(f"[library] 每周自动清理：删除 {info['removed']} 条今天之前的记录，"
+                  f"保留今天 {info['kept']} 条 / 收藏 {info['favorites']} 条", flush=True)
         except Exception as e:                  # noqa: BLE001
             print(f"[library] 自动清理失败：{e}", flush=True)
-        hours = float(DEFAULTS.get("library_cleanup_hours") or 168)
-        time.sleep(max(1.0, hours) * 3600)
+            time.sleep(60)
+
+
+threading.Thread(target=_library_cleanup_loop, name="library-cleanup", daemon=True).start()
 
 
 threading.Thread(target=_library_cleanup_loop, name="library-cleanup", daemon=True).start()
@@ -2007,7 +2066,7 @@ class Handler(BaseHTTPRequestHandler):
                     "items": STORE.items,
                     "favorites": FAV.items,
                     "library_policy": {
-                        "keep_days": DEFAULTS.get("library_keep_days"),
+                        "keep_today": True,
                         "max_items": DEFAULTS.get("library_max_items"),
                         "cleanup_hours": DEFAULTS.get("library_cleanup_hours"),
                         "enabled": bool(DEFAULTS.get("library_cleanup_enabled", True)),
@@ -2330,7 +2389,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "favorited": added, "items": items})
 
             if path == "/api/library/cleanup":
-                return self._json(prune_library("manual"))
+                dry = (q.get("dry") or [""])[0] in ("1", "true", "yes")
+                res = prune_library("manual", dry=dry)
+                if not dry:
+                    _mark_cleanup()
+                return self._json(res)
 
             if path == "/api/delete":
                 STORE.drop(self._payload().get("prompt_id"))

@@ -1121,7 +1121,7 @@
       </div>
       <div class="caps" id="caps"></div>
       <div class="grow"></div>
-      <button class="btn" onclick="cleanupLibrary()" title="只清理工作台旧历史卡片，收藏和 ComfyUI 原文件都会保留">清理旧卡片</button>
+      <button class="btn" onclick="cleanupLibrary()" title="清除今天之前的非收藏卡片；收藏和 ComfyUI 原文件都会保留">清理旧卡片</button>
       <button class="btn syncBtn" onclick="refreshWorkflows()" title="重新同步 ComfyUI 工作流库">↻ 同步</button>
       <button class="btn primary" onclick="openDrawer()">＋ 新建生成</button>
     </div>
@@ -2170,8 +2170,8 @@ function render(){
   const hint=$('libHint');
   if(hint){
     const p=STATE.library_policy||{};
-    hint.textContent = p.enabled===false ? '自动清理已关闭' : `每周自动清理 · 保留 ${p.keep_days||7} 天 · 收藏长期保留`;
-    hint.title = p.enabled===false ? '自动清理已在 config.local.json 关闭' : `最多保留 ${p.max_items||200} 条历史卡片；只清工作台记录，不动 ComfyUI 原文件`;
+    hint.textContent = p.enabled===false ? '自动清理已关闭' : '每周清理 · 只保留今天和收藏';
+    hint.title = p.enabled===false ? '自动清理已在 config.local.json 关闭' : '清理今天之前的所有非收藏卡片；只改工作台记录，不动 ComfyUI 原文件';
   }
   const groups=groupByDate(shown);
   const more=items.length-shown.length;
@@ -2220,12 +2220,12 @@ async function toggleCurrentFav(){
   if(!isFav(pid) && !STATE.items.some(x=>x.prompt_id===pid)) closeViewer();
 }
 async function cleanupLibrary(){
-  if(!confirm('清理工作台历史卡片？\n\n· 收藏夹内容全部保留\n· 不会删除 ComfyUI 上的任何原文件')) return;
+  if(!confirm('清除今天之前的所有非收藏卡片？\n\n· 今天生成的作品全部保留\n· 收藏夹内容全部保留\n· 不会删除 ComfyUI 上的任何原文件')) return;
   try{
     const r=await fetch('/api/library/cleanup',{method:'POST'});
     const j=await r.json();
     if(!r.ok||j.error) throw new Error(j.error||('HTTP '+r.status));
-    toast(`已清理 ${j.removed} 条（超期 ${j.removed_age} / 超量 ${j.removed_limit}），收藏保留 ${j.favorites} 条`);
+    toast(`已清理 ${j.removed} 条今天之前的记录，保留今天 ${j.kept} 条 / 收藏 ${j.favorites} 条`);
     renderCap=60; await load();
   }catch(e){ toast('清理失败：'+(e.message||e),true); }
 }

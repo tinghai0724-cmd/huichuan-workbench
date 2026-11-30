@@ -1309,6 +1309,10 @@ def _library_cleanup_loop():
                 time.sleep(min(wait, 3600))
                 continue
             info = prune_library("auto")
+            if not info.get("ok"):
+                print(f"[library] 自动清理已跳过：{info.get('error')}", flush=True)
+                time.sleep(3600)
+                continue
             _mark_cleanup()
             print(f"[library] 每周自动清理：删除 {info['removed']} 条今天之前的记录，"
                   f"保留今天 {info['kept']} 条 / 收藏 {info['favorites']} 条", flush=True)
@@ -2393,7 +2397,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/library/cleanup":
                 dry = (q.get("dry") or [""])[0] in ("1", "true", "yes")
                 res = prune_library("manual", dry=dry)
-                if not dry:
+                if not dry and res.get("ok"):
                     _mark_cleanup()
                 return self._json(res)
 

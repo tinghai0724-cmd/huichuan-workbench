@@ -1260,7 +1260,9 @@ def prune_library(reason="auto", dry=False):
                 keep = [it for it in keep if str(it.get("prompt_id") or "") not in drop_ids]
                 dropped_limit = len(drop_ids)
         if (dropped_old or dropped_limit) and not dry:
-            _backup_records()
+            backup = _backup_records()
+            if not backup and os.path.exists(RECORDS):
+                return {"ok": False, "error": "清理前备份 records.json 失败，已取消本次清理"}
             STORE.items = keep
             STORE.save()
     return {
@@ -1296,7 +1298,7 @@ def _library_cleanup_loop():
             if not DEFAULTS.get("library_cleanup_enabled", True):
                 time.sleep(3600)
                 continue
-            hours = float(DEFAULTS.get("library_cleanup_hours") or 168)
+            hours = max(1.0, float(DEFAULTS.get("library_cleanup_hours") or 168))
             last = _cleanup_last()
             if not last:
                 # 首次部署不立刻清空历史，先记下起点，一个周期后再自动清

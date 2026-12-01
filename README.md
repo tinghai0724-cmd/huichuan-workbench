@@ -16,6 +16,16 @@
 - 每次进入网站，侧边栏「更新」显示红点，打开更新日志页后红点消失。
 - 附件读取走 `/api/update-file?name=...&t=<token>`，支持视频 Range 拖动；只影响工作台自己的附件目录，不动 ComfyUI 原文件。
 
+### 预设提示词
+
+首页输入框左侧的「✦ 预设提示词」打开提示词库，支持：
+
+- 从参考图提取的 **18 条官方预设**，按图片 / 视频 / 通用分类；切换首页的图像或视频模式时，默认只展示对应类型（通用两类都可见）。
+- 「我的提示词 / 官方提示词 / 最近使用」三个页签，搜索名称或正文，按「全部 / 🖼 图片 / 🎬 视频」筛选。
+- 用户可自建、编辑、删除预设，填写名称、适用类型和完整提示词；官方预设只读。
+- 点击卡片把提示词填入首页输入框，并自动切到对应的图像或视频模式；使用次数与最近使用时间会记录。
+- 预设数据存 `comfy_web/data/presets.json`，接口为 `GET /api/presets`、`POST /api/presets/save|delete|use`，同一后端下多设备共享。
+
 
 ## 目录
 
@@ -24,7 +34,7 @@ comfy_web/
   server.py            后端：出图、任务轮询、资产库、共享盘、文档解析、/comfy/* 反代
   index.html           前端（单文件，无构建）
   config.example.json  配置模板，复制成 config.local.json 后填真实值
-  data/                运行数据（records.json、auth.json、docs/），不进仓库
+  data/                运行数据（records.json、auth.json、presets.json、docs/），不进仓库
 comfy_wf/              从 ComfyUI 拉下来的 16 个工作流（后端启动时同步）
 comfy_gen.py           ComfyUI API 客户端 + UI 工作流转 API 格式
 docs/index.html        GitHub Pages 版（由 tools/build-docs.ps1 生成）

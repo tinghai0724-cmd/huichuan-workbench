@@ -589,6 +589,8 @@
   .qbox:focus-within{border-color:rgba(79,131,224,.65);box-shadow:0 0 0 3px rgba(2,58,145,.28)}
   .qbox textarea{width:100%;background:none;border:none;outline:none;resize:none;min-height:100px;font-size:13.5px;line-height:1.8;color:#f4f4f5;font-family:inherit}
   .qbox textarea::placeholder{color:#6d6d75}
+  #homePrompt.flash{animation:ppPromptFlash .75s ease}
+  @keyframes ppPromptFlash{0%{box-shadow:0 0 0 2px rgba(91,140,255,.0)}30%{box-shadow:0 0 0 2px rgba(91,140,255,.55)}100%{box-shadow:0 0 0 2px rgba(91,140,255,0)}}
   .qbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
   .qpill{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:10px;background:#141416;border:1px solid #232326;color:#a9a9b1;font-size:12.5px;cursor:pointer;font-family:inherit;white-space:nowrap;transition:.15s}
   .qpill:hover{color:#f4f4f5;border-color:#3a3a40;background:#1b1b1e}
@@ -1208,6 +1210,101 @@
     .nav-item{padding:6px 0;gap:2px;font-size:10px;letter-spacing:.2px}
     .nav-item svg{width:18px;height:18px}
   }
+
+  /* ---------- 预设提示词 ---------- */
+  .pp-mask{position:fixed;inset:0;z-index:72;background:rgba(4,7,14,.78);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;padding:4vh 3vw}
+  .pp-mask.show{display:flex}
+  .pp-panel{width:min(1040px,96vw);height:min(790px,92vh);background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:0 28px 90px rgba(0,0,0,.55);display:flex;flex-direction:column;overflow:hidden}
+  .pp-head{display:flex;align-items:center;gap:18px;padding:18px 22px 0}
+  .pp-tabs{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+  .pp-tab{position:relative;border:none;background:none;color:var(--muted);font-size:14px;font-family:inherit;padding:0 0 12px;cursor:pointer;white-space:nowrap}
+  .pp-tab:hover{color:var(--text)}
+  .pp-tab.on{color:var(--text);font-weight:600}
+  .pp-tab.on:after{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:2px;background:var(--accent-2)}
+  .pp-tab em{font-style:normal;font-size:10px;color:var(--dim);margin-left:5px;font-weight:400}
+  .pp-head .grow{flex:1}
+  .pp-x{width:30px;height:30px;border-radius:8px;border:1px solid transparent;background:none;color:var(--muted);font-size:18px;cursor:pointer;font-family:inherit}
+  .pp-x:hover{background:var(--panel-2);border-color:var(--line);color:var(--text)}
+  .pp-tools{display:flex;align-items:center;gap:10px;padding:14px 22px 12px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+  .pp-search{flex:1;min-width:240px;height:40px;border-radius:10px;background:var(--panel-2);border:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--dim)}
+  .pp-search input{flex:1;min-width:0;border:none;background:none;outline:none;color:var(--text);font-size:12.5px;font-family:inherit}
+  .pp-search input::placeholder{color:var(--dim)}
+  .pp-search .ic{font-size:14px;opacity:.8}
+  .pp-seg{display:flex;align-items:center;gap:2px;height:40px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);flex:none}
+  .pp-seg button{border:none;background:none;color:var(--muted);font-size:11.5px;font-family:inherit;padding:0 10px;height:32px;border-radius:7px;cursor:pointer;white-space:nowrap}
+  .pp-seg button.on{background:var(--accent);color:#fff;font-weight:600}
+  .pp-create{height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:#fff;font-size:12.5px;font-family:inherit;font-weight:600;cursor:pointer;white-space:nowrap;transition:.15s}
+  .pp-create:hover{filter:brightness(1.08)}
+  .pp-body{flex:1;min-height:0;overflow:auto;padding:14px 22px 18px}
+  .pp-body::-webkit-scrollbar{width:9px}
+  .pp-body::-webkit-scrollbar-thumb{background:#26262d;border-radius:9px}
+  .pp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;align-items:stretch}
+  .pp-card{background:var(--panel-2);border:1px solid var(--line);border-radius:14px;padding:13px 14px 11px;display:flex;flex-direction:column;gap:8px;min-height:190px;cursor:pointer;transition:.15s;position:relative}
+  .pp-card:hover{border-color:#5d78a4;transform:translateY(-1px);box-shadow:0 10px 26px rgba(0,0,0,.18)}
+  .pp-card:active{transform:translateY(0)}
+  .pp-card-top{display:flex;align-items:flex-start;gap:8px}
+  .pp-card-name{font-size:13px;font-weight:600;color:var(--text);line-height:1.45;flex:1;word-break:break-word}
+  .pp-badge{font-size:9px;line-height:18px;padding:0 6px;border-radius:5px;white-space:nowrap;flex:none;border:1px solid transparent}
+  .pp-badge.img{background:rgba(64,132,224,.13);color:#70a8f2;border-color:rgba(64,132,224,.3)}
+  .pp-badge.video{background:rgba(151,96,229,.14);color:#b18af0;border-color:rgba(151,96,229,.32)}
+  .pp-badge.both{background:rgba(64,168,113,.13);color:#56c58e;border-color:rgba(64,168,113,.3)}
+  .pp-card-text{font-size:11.5px;line-height:1.75;color:var(--muted);white-space:pre-wrap;word-break:break-word;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden;flex:1}
+  .pp-card-foot{display:flex;align-items:center;gap:6px;padding-top:7px;border-top:1px solid var(--line);font-size:9.5px;color:var(--dim)}
+  .pp-card-foot .src{color:var(--accent-2)}
+  .pp-card-foot .uses{margin-left:auto}
+  .pp-card-acts{display:flex;align-items:center;gap:4px;margin-left:auto}
+  .pp-act{border:none;background:none;color:var(--dim);font-size:10px;font-family:inherit;cursor:pointer;padding:2px 5px;border-radius:5px}
+  .pp-act:hover{background:var(--panel);color:var(--text)}
+  .pp-act.del:hover{color:#ec8884}
+  .pp-empty{border:1px dashed #3a3a46;border-radius:14px;min-height:340px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;color:var(--dim);padding:32px}
+  .pp-empty .icon{width:46px;height:46px;opacity:.75}
+  .pp-empty b{font-size:14px;color:var(--muted);font-weight:500}
+  .pp-empty span{font-size:11.5px;line-height:1.7;max-width:360px}
+  .pp-empty .btn{margin-top:4px;background:var(--accent);border-color:var(--accent);color:#fff}
+  .pp-foot{display:flex;align-items:center;gap:10px;padding:10px 22px;border-top:1px solid var(--line);font-size:10px;color:var(--dim);flex:none}
+  .pp-foot .hint{margin-left:auto}
+  .pp-edit{display:none;flex-direction:column;gap:14px;max-width:760px;margin:0 auto;padding:8px 0 18px}
+  .pp-edit.show{display:flex}
+  .pp-edit-head{display:flex;align-items:flex-start;gap:10px}
+  .pp-edit-head b{font-size:16px;color:var(--text);font-weight:600}
+  .pp-edit-head span{display:block;font-size:11px;color:var(--dim);margin-top:4px;line-height:1.6}
+  .pp-field{display:flex;flex-direction:column;gap:6px}
+  .pp-field label{font-size:11px;color:var(--muted)}
+  .pp-field input,.pp-field textarea,.pp-field select{width:100%;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;color:var(--text);font-size:13px;padding:10px 12px;font-family:inherit;outline:none}
+  .pp-field input:focus,.pp-field textarea:focus,.pp-field select:focus{border-color:#4b6591}
+  .pp-field textarea{min-height:260px;line-height:1.75;resize:vertical}
+  .pp-edit-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .pp-edit-row .hint{font-size:10.5px;color:var(--dim)}
+  .pp-edit-foot{display:flex;align-items:center;gap:8px;padding-top:2px}
+  .pp-edit-foot .grow{flex:1}
+  .pp-edit-state{font-size:10.5px;color:var(--dim)}
+  .pp-edit-foot .btn{height:36px}
+  .pp-edit-foot .primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  html[data-theme="light"] .pp-mask{background:rgba(17,24,39,.42)}
+  html[data-theme="light"] .pp-panel{background:#fff;border-color:#e2e7f0;box-shadow:0 24px 80px rgba(16,24,40,.2)}
+  html[data-theme="light"] .pp-tools{border-color:#e9edf5}
+  html[data-theme="light"] .pp-search,html[data-theme="light"] .pp-seg{background:#f5f7fb;border-color:#e4e9f2}
+  html[data-theme="light"] .pp-body::-webkit-scrollbar-thumb{background:#d7dde8}
+  html[data-theme="light"] .pp-card{background:#f8fafd;border-color:#e5eaf2}
+  html[data-theme="light"] .pp-card:hover{border-color:#9db6dc;box-shadow:0 10px 26px rgba(16,24,40,.08)}
+  html[data-theme="light"] .pp-card-foot{border-color:#e8edf5}
+  html[data-theme="light"] .pp-empty{border-color:#dbe2ec;background:#fbfcfe}
+  html[data-theme="light"] .pp-field input,html[data-theme="light"] .pp-field textarea,html[data-theme="light"] .pp-field select{background:#f7f9fc;border-color:#dfe5ee}
+  html[data-theme="light"] .pp-foot{border-color:#e9edf5}
+  @media (max-width:760px){
+    .pp-mask{padding:0}
+    .pp-panel{width:100vw;height:100vh;border-radius:0;border:none}
+    .pp-head{padding:14px 14px 0;gap:10px}
+    .pp-tabs{gap:16px}
+    .pp-tab{font-size:12.5px}
+    .pp-tools{padding:11px 14px 10px;gap:8px}
+    .pp-search{min-width:100%;order:1}
+    .pp-seg{order:2}
+    .pp-create{order:3;margin-left:auto}
+    .pp-body{padding:12px 14px}
+    .pp-grid{grid-template-columns:1fr}
+    .pp-foot{padding:8px 14px}
+  }
 </style>
 </head>
 <body>
@@ -1365,6 +1462,11 @@
             <button type="button" data-m="image" class="ms on" onclick="setOutMode('image')">🖼 图像</button>
             <button type="button" data-m="video" class="ms" onclick="setOutMode('video')">🎬 视频</button>
           </div>
+          <button class="qpill qpreset" id="homePresetPill" onclick="openPresets()" title="从官方或自建提示词预设中快速填入">
+            <span class="ic">✦</span>
+            <span>预设提示词</span>
+            <b id="homePresetCount" style="font-weight:500;color:var(--dim);font-size:10px">18</b>
+          </button>
           <button class="qpill qref" id="homeRefPill" onclick="homePickRef()" title="加入参考图（最多 5 张）">
             <span class="ic" id="homeRefIc">🖼</span>
             <span id="homeRefText">参考图</span>
@@ -1642,6 +1744,83 @@
       <div class="grow"></div>
       <button class="btn" id="upCancelBtn" onclick="closeUpdateEditor()">取消</button>
       <button class="btn primary" id="upSaveBtn" onclick="saveUpdate()">发布更新</button>
+    </div>
+  </div>
+</div>
+
+<!-- 预设提示词弹窗 -->
+<div class="pp-mask" id="ppMask" onclick="if(event.target===this)closePresets()">
+  <div class="pp-panel" role="dialog" aria-modal="true" aria-label="预设提示词">
+    <div class="pp-head">
+      <div class="pp-tabs" id="ppTabs">
+        <button class="pp-tab on" data-tab="mine" onclick="setPresetTab('mine')">我的提示词 <em id="ppMineCount">0</em></button>
+        <button class="pp-tab" data-tab="official" onclick="setPresetTab('official')">官方提示词 <em id="ppOfficialCount">18</em></button>
+        <button class="pp-tab" data-tab="recent" onclick="setPresetTab('recent')">最近使用</button>
+      </div>
+      <div class="grow"></div>
+      <button class="pp-x" onclick="closePresets()" title="关闭">✕</button>
+    </div>
+    <div class="pp-tools" id="ppTools">
+      <label class="pp-search">
+        <span class="ic">⌕</span>
+        <input id="ppSearch" placeholder="搜索提示词预设..." oninput="renderPresetList()" autocomplete="off">
+      </label>
+      <div class="pp-seg" id="ppMediaSeg">
+        <button class="on" data-f="all" onclick="setPresetMedia('all')">全部</button>
+        <button data-f="image" onclick="setPresetMedia('image')">🖼 图片</button>
+        <button data-f="video" onclick="setPresetMedia('video')">🎬 视频</button>
+      </div>
+      <button class="pp-create" onclick="openPresetEditor()">＋ 创建提示词预设</button>
+    </div>
+    <div class="pp-body">
+      <div id="ppListPane">
+        <div class="pp-grid" id="ppGrid"></div>
+        <div class="pp-empty" id="ppEmpty" style="display:none">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 6.2 4.8A1.6 1.6 0 0 1 7.6 4h8.8a1.6 1.6 0 0 1 1.4.8L20 8.5v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M4 9h4.2l1.2 1.7h5.2l1.2-1.7H20"/></svg>
+          <b id="ppEmptyTitle">暂无我的提示词预设</b>
+          <span id="ppEmptyHint">把常用的画面描述、镜头语言或负面词存成预设，下次一键填入。</span>
+          <button class="btn primary" id="ppEmptyCreate" onclick="openPresetEditor()">＋ 创建提示词预设</button>
+        </div>
+      </div>
+      <div class="pp-edit" id="ppEditPane">
+        <div class="pp-edit-head">
+          <div>
+            <b id="ppEditTitle">新建提示词预设</b>
+            <span>名称会显示在卡片上；提示词可随时修改。官方预设只读。</span>
+          </div>
+          <div class="grow"></div>
+          <button class="pp-x" onclick="closePresetEditor()" title="返回列表">✕</button>
+        </div>
+        <div class="pp-field">
+          <label>预设名称</label>
+          <input id="ppName" maxlength="40" placeholder="例如：冷调电影感人像">
+        </div>
+        <div class="pp-edit-row">
+          <div class="pp-field" style="min-width:170px">
+            <label>适用类型</label>
+            <select id="ppMedia">
+              <option value="image">🖼 图片提示词</option>
+              <option value="video">🎬 视频提示词</option>
+              <option value="both">✦ 通用（图片 / 视频）</option>
+            </select>
+          </div>
+          <span class="hint">图片预设只在图像模式展示，视频预设只在视频模式展示，通用两者可见。</span>
+        </div>
+        <div class="pp-field">
+          <label>提示词内容</label>
+          <textarea id="ppContent" maxlength="5000" placeholder="粘贴或输入完整提示词，例如：镜头缓慢推进，主体保持不动，背景霓虹轻微闪烁……"></textarea>
+        </div>
+        <div class="pp-edit-foot">
+          <span class="pp-edit-state" id="ppEditState"></span>
+          <div class="grow"></div>
+          <button class="btn" onclick="closePresetEditor()">取消</button>
+          <button class="btn primary" id="ppSaveBtn" onclick="savePreset()">保存预设</button>
+        </div>
+      </div>
+    </div>
+    <div class="pp-foot">
+      <span id="ppCount">加载中…</span>
+      <span class="hint">点击卡片直接填入首页输入框</span>
     </div>
   </div>
 </div>
@@ -2091,6 +2270,7 @@ async function boot(){
   hideLogin();
   if(st.default_user && $('lgUser')) $('lgUser').value=st.default_user;
   await load(); openHome(); health(); setInterval(health,12000); startAutoSync();
+  loadPresets();
   setUpdateDot(true); resetUpdateEditor();
   // 后端把端口先起来、工作流在后台同步：列表为空就自动等它同步完
   if(!((STATE && STATE.workflows) || []).length) waitWorkflows();
@@ -2305,6 +2485,193 @@ function setOutMode(m){
     toast(m==='video'?'已切到视频模式 · 只列可用的视频流程':'已切回图像模式');
   }
   if(WF_NAME) onWorkflowChange(true);
+}
+
+// ---------- 预设提示词 ----------
+let PP_ITEMS=[], PP_TAB='official', PP_MEDIA='all', PP_EDIT_ID=null, PP_LOADED=false;
+function presetMediaLabel(m){ return m==='image'?'🖼 图片':(m==='video'?'🎬 视频':'✦ 通用'); }
+function presetMatchesMedia(m){
+  if(PP_MEDIA==='all') return true;
+  return m===PP_MEDIA || m==='both';
+}
+function updatePresetCounts(){
+  const mine=PP_ITEMS.filter(i=>i.source==='custom').length;
+  const off=PP_ITEMS.filter(i=>i.source==='official').length;
+  if($('homePresetCount')) $('homePresetCount').textContent = off+mine;
+  if($('ppMineCount')) $('ppMineCount').textContent = mine;
+  if($('ppOfficialCount')) $('ppOfficialCount').textContent = off;
+}
+async function loadPresets(){
+  try{
+    const r=await fetch('/api/presets');
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const d=await r.json();
+    PP_ITEMS=(d.items||[]).filter(i=>i && i.id && i.content);
+    PP_LOADED=true;
+    updatePresetCounts();
+    if($('ppMask') && $('ppMask').classList.contains('show')) renderPresetList();
+  }catch(e){
+    if($('ppMask') && $('ppMask').classList.contains('show')) toast('预设提示词加载失败：'+e.message,true);
+  }
+}
+function openPresets(){
+  const mask=$('ppMask'); if(!mask) return;
+  mask.classList.add('show');
+  if(!PP_LOADED) loadPresets();
+  PP_MEDIA = (OUT_MODE==='video') ? 'video' : 'image';
+  setPresetTab(PP_TAB || 'official');
+  setPresetMedia(PP_MEDIA);
+  updatePresetCounts();
+  setTimeout(()=>{ const s=$('ppSearch'); if(s) s.focus(); },120);
+}
+function closePresets(){
+  const mask=$('ppMask'); if(mask) mask.classList.remove('show');
+  closePresetEditor();
+}
+function setPresetTab(t){
+  PP_TAB = (t==='mine'||t==='recent') ? t : 'official';
+  document.querySelectorAll('#ppTabs .pp-tab').forEach(b=>b.classList.toggle('on', b.dataset.tab===PP_TAB));
+  showPresetList();
+  renderPresetList();
+}
+function setPresetMedia(m){
+  PP_MEDIA = (m==='image'||m==='video') ? m : 'all';
+  document.querySelectorAll('#ppMediaSeg button').forEach(b=>b.classList.toggle('on', b.dataset.f===PP_MEDIA));
+  renderPresetList();
+}
+function showPresetList(){
+  const list=$('ppListPane'), edit=$('ppEditPane'), tools=$('ppTools');
+  if(list) list.style.display='';
+  if(edit) edit.classList.remove('show');
+  if(tools) tools.style.display='';
+  PP_EDIT_ID=null;
+}
+function renderPresetList(){
+  if(!$('ppGrid')) return;
+  if(!PP_LOADED){
+    $('ppGrid').innerHTML='';
+    $('ppEmpty').style.display='none';
+    if($('ppCount')) $('ppCount').textContent='正在加载预设…';
+    return;
+  }
+  const q=($('ppSearch') && $('ppSearch').value || '').trim().toLowerCase();
+  let list=PP_ITEMS.slice();
+  if(PP_TAB==='mine') list=list.filter(i=>i.source==='custom');
+  else if(PP_TAB==='official') list=list.filter(i=>i.source==='official');
+  else list=list.filter(i=>i.last_used>0).sort((a,b)=>b.last_used-a.last_used);
+  list=list.filter(i=>presetMatchesMedia(i.media));
+  if(q) list=list.filter(i=>((i.name||'')+' '+(i.content||'')).toLowerCase().indexOf(q)>=0);
+  if(PP_TAB==='mine') list.sort((a,b)=>(b.updated||0)-(a.updated||0));
+  else if(PP_TAB==='recent') list.sort((a,b)=>(b.last_used||0)-(a.last_used||0));
+
+  $('ppGrid').innerHTML=list.map(i=>{
+    const badge=i.media==='image'?'img':(i.media==='video'?'video':'both');
+    const isMine=i.source==='custom';
+    return `<div class="pp-card" data-id="${escapeHtml(i.id)}" onclick="applyPreset('${escapeHtml(i.id)}')" title="点击填入首页输入框">
+      <div class="pp-card-top">
+        <div class="pp-card-name">${escapeHtml(i.name)}</div>
+        <span class="pp-badge ${badge}">${presetMediaLabel(i.media)}</span>
+      </div>
+      <div class="pp-card-text">${escapeHtml(i.content)}</div>
+      <div class="pp-card-foot">
+        <span class="src">${isMine?'我的':'官方'}</span>
+        <span class="uses">${i.uses?('使用 '+i.uses):'未使用'}</span>
+        <div class="pp-card-acts">${isMine?`<button class="pp-act" onclick="event.stopPropagation();openPresetEditor('${escapeHtml(i.id)}')">编辑</button><button class="pp-act del" onclick="event.stopPropagation();deletePreset('${escapeHtml(i.id)}')">删除</button>`:''}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  const empty=list.length===0;
+  $('ppEmpty').style.display=empty?'flex':'none';
+  $('ppGrid').style.display=empty?'none':'grid';
+  const title=$('ppEmptyTitle'), hint=$('ppEmptyHint'), create=$('ppEmptyCreate');
+  if(empty){
+    if(PP_TAB==='mine'){ title.textContent='暂无我的提示词预设'; hint.textContent='把常用的画面描述、镜头语言或负面词存成预设，下次一键填入。'; if(create) create.style.display=''; }
+    else if(PP_TAB==='official'){ title.textContent='没有匹配的官方预设'; hint.textContent='换个关键词，或把筛选切到「全部」。'; if(create) create.style.display='none'; }
+    else { title.textContent='还没有最近使用记录'; hint.textContent='点击任意提示词预设填入首页后，这里会按最近使用排序。'; if(create) create.style.display='none'; }
+  }
+  const total=PP_ITEMS.length;
+  const mine=PP_ITEMS.filter(i=>i.source==='custom').length;
+  if($('ppCount')) $('ppCount').textContent = `共 ${total} 个 · 我的 ${mine} · 官方 ${total-mine}`;
+}
+function applyPreset(id){
+  const item=PP_ITEMS.find(i=>i.id===id); if(!item) return;
+  if(item.media!=='both' && OUT_MODE!==item.media){ try{ setOutMode(item.media); }catch(e){} }
+  const p=$('homePrompt'); if(!p){ toast('首页输入框未就绪',true); return; }
+  p.value=item.content;
+  p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash');
+  item.uses=(item.uses||0)+1; item.last_used=Date.now()/1000;
+  fetch('/api/presets/use',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:item.id})}).catch(()=>{});
+  closePresets();
+  openHome();
+  setTimeout(()=>{ try{ p.focus(); p.setSelectionRange(p.value.length,p.value.length); }catch(e){} },80);
+  toast(`已填入「${item.name}」`);
+}
+function openPresetEditor(id){
+  let item=id?PP_ITEMS.find(i=>i.id===id):null;
+  PP_EDIT_ID=item && item.source==='custom' ? item.id : null;
+  $('ppEditTitle').textContent = PP_EDIT_ID ? '编辑提示词预设' : '新建提示词预设';
+  $('ppName').value = item ? (PP_EDIT_ID?item.name:(item.name+' · 副本')) : '';
+  $('ppContent').value = item ? item.content : '';
+  const m=item && item.media ? item.media : (OUT_MODE==='video'?'video':'image');
+  $('ppMedia').value=m;
+  $('ppEditState').textContent='';
+  $('ppEditState').style.color='';
+  $('ppSaveBtn').disabled=false; $('ppSaveBtn').textContent='保存预设';
+  $('ppListPane').style.display='none';
+  $('ppTools').style.display='none';
+  $('ppEditPane').classList.add('show');
+  setTimeout(()=>{ const n=$('ppName'); if(n){ n.focus(); n.select(); } },80);
+}
+function closePresetEditor(){
+  const edit=$('ppEditPane'); if(!edit) return;
+  edit.classList.remove('show');
+  if($('ppListPane')) $('ppListPane').style.display='';
+  if($('ppTools')) $('ppTools').style.display='';
+  PP_EDIT_ID=null;
+  renderPresetList();
+}
+async function savePreset(){
+  const name=($('ppName').value||'').trim();
+  const content=($('ppContent').value||'').trim();
+  const media=$('ppMedia').value||'both';
+  const state=$('ppEditState');
+  if(!name){ state.textContent='请填写预设名称'; state.style.color='#ec8884'; $('ppName').focus(); return; }
+  if(!content){ state.textContent='请填写提示词内容'; state.style.color='#ec8884'; $('ppContent').focus(); return; }
+  const btn=$('ppSaveBtn'); btn.disabled=true; btn.textContent='保存中…'; state.textContent='正在保存'; state.style.color='';
+  try{
+    const r=await fetch('/api/presets/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:PP_EDIT_ID,name,content,media})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
+    const item=d.item;
+    if(item){
+      const idx=PP_ITEMS.findIndex(i=>i.id===item.id);
+      if(idx>=0) PP_ITEMS[idx]=item; else PP_ITEMS.push(item);
+    }
+    PP_TAB='mine'; PP_MEDIA='all';
+    updatePresetCounts(); showPresetList();
+    document.querySelectorAll('#ppTabs .pp-tab').forEach(b=>b.classList.toggle('on',b.dataset.tab==='mine'));
+    document.querySelectorAll('#ppMediaSeg button').forEach(b=>b.classList.toggle('on',b.dataset.f==='all'));
+    renderPresetList();
+    toast(PP_EDIT_ID?'预设已更新':'预设已创建');
+    PP_EDIT_ID=null;
+  }catch(e){
+    state.textContent=e.message; state.style.color='#ec8884';
+  }finally{
+    btn.disabled=false; btn.textContent='保存预设';
+  }
+}
+async function deletePreset(id){
+  const item=PP_ITEMS.find(i=>i.id===id); if(!item) return;
+  if(!confirm(`确定删除「${item.name}」？删除后不会影响已填入的提示词。`)) return;
+  try{
+    const r=await fetch('/api/presets/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
+    PP_ITEMS=PP_ITEMS.filter(i=>i.id!==id);
+    updatePresetCounts(); renderPresetList();
+    toast('预设已删除');
+  }catch(e){ toast('删除失败：'+e.message,true); }
 }
 
 function onWorkflowChange(silent){
@@ -3868,7 +4235,7 @@ function downloadImage(){
   if(!current||!(current.files||[])[0]) return;
   const a=document.createElement('a'); a.href=imgUrl(current.files[0]); a.download=current.files[0].filename; a.click();
 }
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'){closeViewer();closeDrawer();closeDoc(); if(typeof closeLibShare==='function') closeLibShare(); if(typeof closeNotice==='function') closeNotice();} });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){closeViewer();closeDrawer();closeDoc(); if(typeof closeLibShare==='function') closeLibShare(); if(typeof closeNotice==='function') closeNotice(); if(typeof closePresets==='function' && $('ppMask') && $('ppMask').classList.contains('show')) closePresets();} });
 
 /* ---------- 首页公告（弹窗 + 实时同步） ---------- */
 let NOTICE = null, noticeTimer = null, noticeEditMode = false, noticeDraft = [];

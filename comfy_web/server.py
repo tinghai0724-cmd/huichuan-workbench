@@ -316,7 +316,18 @@ class Registry:
                 return {"ok": False, "error": self.errors[name]}
         try:
             api = self.base_prompt(name)
-            caps = probe(api)
+            ui_extra = []
+            path = self.files.get(name)
+            if path:
+                with open(path, "r", encoding="utf-8-sig") as f:
+                    wf = json.load(f)
+                for nd in (wf.get("nodes") or []):
+                    for inp in (nd.get("inputs") or []):
+                        key = str(inp.get("name") or "")
+                        m = re.fullmatch(r"images\.image_(\d+)", key)
+                        if m and int(m.group(1)) >= 1 and inp.get("link") is None:
+                            ui_extra.append((str(nd.get("id")), key))
+            caps = probe(api, ui_extra)
             caps["ok"] = True
         except Exception as e:                       # noqa: BLE001
             caps = {"ok": False, "error": f"{type(e).__name__}: {e}"}
@@ -350,7 +361,7 @@ class Registry:
                 "kind": c.get("kind", "?"),
                 "has_prompt": bool(c.get("prompt")),
                 "can_image": bool(c.get("images")),
-                "image_slots": len(c.get("images") or []),
+                "image_slots": c.get("image_capacity") or len(c.get("images") or []),
                 "image_titles": c.get("image_titles") or [],
                 "video": (c.get("kind") == "视频"),
                 "size_mode": c.get("size_mode", "none"),
@@ -477,7 +488,7 @@ def _swap_node_types(api, mapping, oi=None):
     return api
 
 
-def probe(p):
+def probe(p, ui_extra=None):
     """从 API 格式 prompt 里探测可操作的节点"""
     nodes = p
     caps = {"nodes": len(nodes), "images": [], "loras": [], "size_mode": "none"}
@@ -503,6 +514,31 @@ def probe(p):
     caps["image_titles"] = [((n.get("_meta") or {}).get("title") or n["class_type"])
                             for _, n in img_nodes]
     caps["image_list"] = [(nid, n["class_type"]) for nid, n in img_nodes]
+
+    # MiniMaxH3ImageConditioning 这类节点预留了 images.image_1..image_4，但底图只接了
+    # image_0。把这些空着的图像输入也当作可用参考图位，后面用额外的 LoadImage 接进去，
+    # 否则多出来的图只会生成孤立节点，不会进入模型。
+    # 注意：这些空输入在 API 格式里往往被省略，所以优先使用 UI 工作流里读到的空输入。
+    extra_slots = list(ui_extra or [])
+    if not extra_slots:
+        for nid, n in nodes.items():
+            for key, val in (n.get("inputs") or {}).items():
+                m = re.fullmatch(r"images\.image_(\d+)", str(key))
+                if m and int(m.group(1)) >= 1 and val is None:
+                    extra_slots.append((str(nid), key))
+    # 只保留 prompt 里真实存在的节点、且该输入为空；去掉重复
+    valid_slots = []
+    for nid, key in extra_slots:
+        node = nodes.get(str(nid))
+        if not node:
+            continue
+        val = (node.get("inputs") or {}).get(key, None)
+        if val is None and (str(nid), key) not in valid_slots:
+            valid_slots.append((str(nid), key))
+    caps["image_extra_slots"] = valid_slots
+    caps["image_capacity"] = len(caps["images"]) + len(valid_slots)
+    caps["image_titles"] += [f"参考图 {len(caps['images']) + i + 1}"
+                             for i in range(len(valid_slots))]
 
     # 尺寸
     for nid, n in nodes.items():
@@ -581,20 +617,38 @@ def apply_params(prompt, caps, *, text=None, image=None, images=None, aspect=Non
     # 参考图：优先用 images 列表（最多填满工作流里所有 LoadImage 位），兼容旧的单图 image
     names = [x for x in (images or []) if x] or ([image] if image else [])
     slots = caps.get("images") or []
+    extra_slots = caps.get("image_extra_slots") or []
     bound = 0
     for (nid, key), name in zip(slots, names):
         prompt[nid]["inputs"][key] = name
         bound += 1
-    # 图比 LoadImage 位多：给多出来的图各挂一个「加载图像」节点（LoadImage），
-    # 让它们确实被送进工作流（用户可在 ComfyUI 里把它们接到对应输入上）。
-    extras = names[len(slots):]
-    for i, name in enumerate(extras, 1):
-        nid = f"cw_ref_extra_{i}"
-        while nid in prompt:
-            nid += "_"
-        prompt[nid] = {"class_type": "LoadImage",
-                       "inputs": {"image": name, "upload": "image"},
-                       "_meta": {"title": f"参考图 {len(slots) + i}"}}
+
+    # 图比 LoadImage 位多：优先接到模型节点预留的 images.image_1..4 上；
+    # 没有预留输入时，才退化为挂独立「加载图像」节点（需用户自行在 ComfyUI 连线）。
+    numeric_ids = [int(k) for k in prompt if str(k).isdigit()]
+    next_id = (max(numeric_ids) + 1) if numeric_ids else 1
+    extra_names = names[len(slots):len(slots) + len(extra_slots)]
+    for idx, ((nid, key), name) in enumerate(zip(extra_slots, extra_names), 1):
+        while str(next_id) in prompt:
+            next_id += 1
+        load_id = str(next_id)
+        next_id += 1
+        prompt[load_id] = {"class_type": "LoadImage",
+                           "inputs": {"image": name, "upload": "image"},
+                           "_meta": {"title": f"参考图 {len(slots) + idx}"}}
+        prompt[nid]["inputs"][key] = [load_id, 0]
+        bound += 1
+
+    # 仍多出来的图：挂成独立节点，确保文件被送进 prompt（是否参与计算取决于连线）。
+    remaining = names[len(slots) + len(extra_slots):]
+    for i, name in enumerate(remaining, 1):
+        while str(next_id) in prompt:
+            next_id += 1
+        load_id = str(next_id)
+        next_id += 1
+        prompt[load_id] = {"class_type": "LoadImage",
+                           "inputs": {"image": name, "upload": "image"},
+                           "_meta": {"title": f"参考图 额外 {i}"}}
         bound += 1
     if names:
         touched.append("image")
@@ -1955,13 +2009,14 @@ def submit_one(*, workflow, text, image=None, images=None, aspect, megapixels, w
         raise ComfyError(200, json.dumps(res["node_errors"], ensure_ascii=False))
     pid = res["prompt_id"]
     slots_n = len(caps.get("images") or [])
+    capacity_n = caps.get("image_capacity") or slots_n
     item = {
         "id": pid, "prompt_id": pid, "workflow": workflow, "prompt": text,
         "aspect": aspect, "megapixels": megapixels, "width": width, "height": height,
         "seed": seed, "image": (names or [None])[0], "images": names, "status": "queued",
         "created": time.time(), "files": [], "origin": origin or "",
-        "image_slots": slots_n, "image_bound": min(len(names), slots_n),
-        "image_extra": max(0, len(names) - slots_n),
+        "image_slots": capacity_n, "image_bound": min(len(names), capacity_n),
+        "image_extra": max(0, len(names) - capacity_n),
         "kind": ("视频" if caps.get("kind") == "视频" else ""),
         "duration": (float(duration) if duration is not None else None),
     }

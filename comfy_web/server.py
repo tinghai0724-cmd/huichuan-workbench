@@ -28,6 +28,7 @@ import secrets
 import shutil
 import socket
 import sys
+import textwrap
 import threading
 import time
 import urllib.error
@@ -1994,15 +1995,173 @@ def reconcile_stale():
         print(f"· 已清理 {changed} 个中断任务")
 
 
+def _ui_link_map(wf):
+    """UI 工作流的 links（兼容 list 和 dict 两种旧格式）"""
+    links = {}
+    for l in wf.get("links") or []:
+        if isinstance(l, list):
+            links[l[0]] = l
+        elif isinstance(l, dict) and l.get("id") is not None:
+            links[l["id"]] = [l.get("id"), l.get("origin_id"), l.get("origin_slot"),
+                              l.get("target_id"), l.get("target_slot"), l.get("type")]
+    return links
+
+
+def _ui_input_value(node, name, nodes, links, depth=0):
+    """取一个 UI 输入当前绑定的常量值（支持 Primitive*/Seed 等简单节点）"""
+    if depth > 8:
+        return None
+    for inp in (node.get("inputs") or []):
+        if inp.get("name") != name or inp.get("link") is None:
+            continue
+        l = links.get(inp["link"])
+        if not l:
+            return None
+        origin = nodes.get(str(l[1]))
+        if not origin:
+            return None
+        wv = origin.get("widgets_values")
+        if isinstance(wv, dict):
+            if name in wv:
+                return wv[name]
+            if "value" in wv:
+                return wv["value"]
+        elif isinstance(wv, list) and wv:
+            return wv[0]
+        return None
+    return None
+
+
+def _safe_int(value, default=0):
+    try:
+        if value is None or str(value).strip() == "":
+            return default
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _effective_seed(seed):
+    """种子留空 / 负数都落成一颗随机正整数；有值则原样使用。"""
+    try:
+        s = int(seed) if seed is not None and str(seed).strip() != "" else None
+    except (TypeError, ValueError):
+        s = None
+    return secrets.randbelow(2 ** 31 - 1) if (s is None or s < 0) else s
+
+
+def _run_power_puter(code, a, b, c):
+    """执行 Power Puter 里的 Python 表达式，返回它的 9 路输出。
+
+    Power Puter 本身是前端动态节点，API 转换时会跳过；这里在提交前把它
+    展开成静态值，保留场景随机、人物开关、IP 强度等原有逻辑。
+    """
+    code = textwrap.dedent(str(code or "")).strip()
+    if not code:
+        return None
+    src = "def __cw_power(a, b, c):\n" + textwrap.indent(code, "    ") + "\n"
+    safe_builtins = {
+        "len": len, "int": int, "str": str, "float": float, "list": list,
+        "dict": dict, "min": min, "max": max, "abs": abs, "range": range,
+        "enumerate": enumerate, "zip": zip, "sum": sum, "bool": bool,
+        "round": round, "sorted": sorted, "tuple": tuple,
+    }
+    ns = {}
+    exec(compile(src, "<power-puter>", "exec"), {"__builtins__": safe_builtins}, ns)  # noqa: S102
+    result = ns["__cw_power"](a, b, c)
+    if not isinstance(result, (tuple, list)) or len(result) < 9:
+        raise ValueError("Power Puter 没有返回 9 路输出")
+    return list(result[:9])
+
+
+def expand_dynamic_nodes(api, workflow, *, text, seed):
+    """提交前把 UI 动态节点展开成静态输入。
+
+    目前处理 `Power Puter (rgthree)`：它承载着主提示词、缩放宽高、补边坐标
+    和 IP 强度；转换器会把它跳过，导致下游 required input 缺失。这里按 UI
+    连线找到每个下游输入，把计算结果直接写进 API prompt。
+    """
+    path = REG.files.get(workflow)
+    if not path:
+        return
+    try:
+        with open(path, "r", encoding="utf-8-sig") as f:
+            wf = json.load(f)
+    except Exception:                            # noqa: BLE001
+        return
+
+    nodes = {str(n.get("id")): n for n in (wf.get("nodes") or [])}
+    links = _ui_link_map(wf)
+    applied = 0
+
+    for pp in (wf.get("nodes") or []):
+        if pp.get("type") != "Power Puter (rgthree)" or pp.get("mode", 0) in (2, 4):
+            continue
+        wv = pp.get("widgets_values")
+        code = None
+        if isinstance(wv, list) and len(wv) > 1:
+            code = wv[1]
+        elif isinstance(wv, dict):
+            code = wv.get("code") or wv.get("value")
+        if not code:
+            continue
+
+        a = (text or "").strip()
+        if not a:
+            a = str(_ui_input_value(pp, "a", nodes, links) or "")
+        c = _safe_int(_ui_input_value(pp, "c", nodes, links), 0)
+        try:
+            values = _run_power_puter(code, a, seed, c)
+        except Exception as e:                   # noqa: BLE001
+            raise ComfyError(400, f"动态节点展开失败：Power Puter #{pp.get('id')}：{type(e).__name__}: {e}")
+        if not values:
+            continue
+
+        for slot, out in enumerate(pp.get("outputs") or []):
+            if slot >= len(values):
+                break
+            for lid in (out.get("links") or []):
+                l = links.get(lid)
+                if not l:
+                    continue
+                target_id = str(l[3])
+                target_ui = nodes.get(target_id)
+                target = api.get(target_id)
+                if not target_ui or not target or target_ui.get("mode", 0) in (2, 4):
+                    continue
+                inputs = target_ui.get("inputs") or []
+                tslot = l[4]
+                if not isinstance(tslot, int) or tslot >= len(inputs):
+                    continue
+                name = inputs[tslot].get("name")
+                if not name:
+                    continue
+                target.setdefault("inputs", {})[name] = values[slot]
+                applied += 1
+
+    # 这张测试工作流的「真图」链路在 UI 里漏接 LoadImage #23 → ImageScale #100；
+    # 提交时补上，否则 image 必填会直接失败。
+    if "机箱桌搭" in os.path.basename(workflow):
+        n100 = api.get("100")
+        if n100 and not n100.get("inputs", {}).get("image") and "23" in api:
+            n100.setdefault("inputs", {})["image"] = ["23", 0]
+            applied += 1
+
+    if applied:
+        print(f"· {workflow} 提交前展开动态节点：写入 {applied} 个静态输入")
+
+
 def submit_one(*, workflow, text, image=None, images=None, aspect, megapixels, width, height,
                seed, lora, prefix, origin=None, duration=None):
     caps = REG.caps_of(workflow)
     if not caps.get("ok"):
         raise ComfyError(400, f"工作流不可用：{caps.get('error')}")
     api = REG.base_prompt(workflow)
+    eff_seed = _effective_seed(seed)
+    expand_dynamic_nodes(api, workflow, text=text, seed=eff_seed)
     names = [x for x in (images or []) if x] or ([image] if image else [])
     apply_params(api, caps, text=text, image=image, images=names, aspect=aspect,
-                 megapixels=megapixels, width=width, height=height, seed=seed, lora=lora,
+                 megapixels=megapixels, width=width, height=height, seed=eff_seed, lora=lora,
                  prefix=prefix, duration=duration)
     res = CLIENT.submit(api)
     if res.get("node_errors"):

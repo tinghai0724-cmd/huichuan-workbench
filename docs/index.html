@@ -337,6 +337,7 @@
     color:#d8d8de;font-size:12px;cursor:pointer;backdrop-filter:blur(8px);transition:border-color .15s,transform .15s}
   .notice-btn:hover{border-color:#4b4b58;transform:translateY(-1px)}
   .notice-btn .nb-ic{font-size:13px}
+  .home-sync-btn{right:110px}
   body.vmode .notice-btn{background:rgba(30,16,45,.9);border-color:#4a2b63;color:#f0dcff}
   .nt-mask{position:fixed;inset:0;z-index:62;display:none;place-items:center;padding:22px;background:rgba(0,0,0,.62);backdrop-filter:blur(3px)}
   .nt-mask.show{display:grid}
@@ -1445,6 +1446,9 @@
 
 <!-- 创作首页 -->
 <section id="homeView" class="show">
+  <button type="button" class="notice-btn home-sync-btn" id="homeSyncBtn" onclick="refreshWorkflows(this)" title="重新同步 ComfyUI 工作流库">
+    <span class="nb-ic">↻</span><span>同步工作流</span>
+  </button>
   <button type="button" class="notice-btn" id="noticeBtn" onclick="openNotice()" title="查看公告（可编辑，改动会同步到所有设备）">
     <span class="nb-ic">📢</span><span>公告</span>
   </button>
@@ -4075,11 +4079,15 @@ async function showHealth(){
     toast(j.error?('连接失败：'+j.error):`${j.gpu}｜显存 ${j.vram_free_gb}/${j.vram_total_gb}G｜队列 ${j.running} 运行 / ${j.pending} 等待`);
   }catch(e){toast('连接失败',true)}
 }
-async function refreshWorkflows(){
+async function refreshWorkflows(btn){
+  const old=btn?btn.innerHTML:null;
+  if(btn){ btn.disabled=true; btn.innerHTML='<span class="nb-ic">↻</span><span>同步中…</span>'; }
   toast('正在同步工作流库…');
-  try{ const j=await (await fetch('/api/refresh-workflows',{method:'POST',body:'{}'})).json();
+  try{ const j=await (await fetch('/api/refresh-workflows',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json();
+    if(j.error) throw new Error(j.error);
     STATE.workflows=j.workflows||[]; renderWorkflowSelect(); onWorkflowChange(true); toast('已同步 '+STATE.workflows.length+' 个工作流');
   }catch(e){toast('同步失败：'+e.message,true)}
+  finally{ if(btn){ btn.disabled=false; btn.innerHTML=old; } }
 }
 
 // ---------- 抽屉 ----------

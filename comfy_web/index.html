@@ -1495,7 +1495,7 @@
           <datalist id="mpTicks"><option value="0"></option><option value="1"></option><option value="2"></option><option value="3"></option><option value="4"></option><option value="5"></option><option value="6"></option><option value="7"></option></datalist>
           <span class="qs-val" id="homeMpText">1.0 MP</span>
         </div>
-        <div class="qs-hint" id="homeMpHint" style="display:none">20.0 MP 属于大图，生成耗时可能较长（建议先用小一档试效果）</div>
+        <div class="qs-hint" id="homeMpHint" style="display:none">16.0 MP 属于大图，生成耗时可能较长（建议先用小一档试效果）</div>
         <div class="qs-hint" id="homeSizeHint" style="display:none"></div>
       </div>
       <input type="file" id="homeFileInput" accept="image/*" multiple style="display:none">
@@ -1564,7 +1564,7 @@
           <input type="range" id="gcMp" list="mpTicks" min="0" max="7" step="1" value="0" oninput="onHomeMp(this.value)" title="生成像素大小">
           <span class="qs-val" id="gcMpText">1.0 MP</span>
         </div>
-        <div class="qs-hint" id="gcMpHint" style="display:none">20.0 MP 属于大图，生成耗时可能较长（建议先用小一档试效果）</div>
+        <div class="qs-hint" id="gcMpHint" style="display:none">16.0 MP 属于大图，生成耗时可能较长（建议先用小一档试效果）</div>
         <div class="qs-hint" id="gcSizeHint" style="display:none"></div>
       </div>
     </div>
@@ -1966,7 +1966,7 @@
     <div class="field" id="mpField">
       <label>画质像素：<span id="mpLabel" style="color:var(--text)">1.0 MP</span></label>
       <input type="range" class="range" id="mp" list="mpTicks" min="0" max="7" step="1" value="0" oninput="onHomeMp(this.value)">
-      <div class="tip">8 档可选：1 / 2 / 3 / 4 / 5 / 10 / 16 / 20 MP；16G 显存建议 2–5 MP。</div>
+      <div class="tip">8 档可选：1 / 2 / 3 / 4 / 5 / 10 / 12 / 16 MP；16G 显存建议 2–5 MP。</div>
     </div>
 
     <div class="inline">
@@ -2100,8 +2100,8 @@ const RATIOS = [
   ['9:16 (Portrait Widescreen)','9:16'],['16:9 (Widescreen)','16:9'],
   ['21:9 (Ultrawide)','21:9']
 ];
-// 像素档位：8 档 2.0–20.0 MP（multiple = 32），三处滑块共用同一档位索引
-const MP_STEPS=[1.0,2.0,3.0,4.0,5.0,10.0,16.0,20.0];
+// 像素档位：8 档 1.0–16.0 MP（multiple = 32），三处滑块共用同一档位索引
+const MP_STEPS=[1.0,2.0,3.0,4.0,5.0,10.0,12.0,16.0];
 const MP_MAX = MP_STEPS[MP_STEPS.length-1];
 let STATE={items:[],favorites:[],jobs:{},workflows:[],default_workflow:''};
 let filter='all', ratioFilter='all', mode='single', current=null, pollTimer=null;
@@ -2921,7 +2921,7 @@ function applyViewMode(){
 
 // ---------- 首页 / 导航 ----------
 function updateQuickEst(){
-  const txt=mpLabelText(currentMp());
+  const txt=mpValueText(currentMp());
   if($('homeMpText')) $('homeMpText').textContent = txt;
   if($('gcMpText')) $('gcMpText').textContent = txt;
 }
@@ -3623,7 +3623,7 @@ function syncHomeWfUI(){
   if(typeof syncGenUI==='function') syncGenUI();
 }
 
-/* 像素档位：MP_STEPS 8 档（2.0–20.0），首页 / 生成页 / 抽屉三处滑块共用同一档位索引，输出像素按 multiple=32 反算 */
+/* 像素档位：MP_STEPS 8 档（1.0–16.0），首页 / 生成页 / 抽屉三处滑块共用同一档位索引，输出像素按 multiple=32 反算 */
 function arOf(aspect){
   const s=ratioShort(aspect||curRatio)||'16:9';
   const [a,b]=s.split(':').map(Number);
@@ -3643,6 +3643,9 @@ function mpNum(mp){
   const v=Math.round((+mp||1)*100)/100;
   return (v%1===0) ? v.toFixed(1) : String(v);
 }
+function mpValueText(mp){
+  return `${mpNum(mp)} MP`;
+}
 function mpLabelText(mp){
   const [w,h]=mpToPx(curRatio, +mp||1);
   return `${mpNum(mp)} MP · ${w} × ${h}`;
@@ -3657,9 +3660,9 @@ function syncMpEverywhere(){
   const mpVal = MP_STEPS[idx];
   if($('mp') && +$('mp').value!==idx) $('mp').value=idx;
   ['homeMp','gcMp'].forEach(id=>{ const el=$(id); if(el && +el.value!==idx) el.value=idx; });
-  ['homeMpText','gcMpText'].forEach(id=>{ const el=$(id); if(el) el.textContent=mpLabelText(mpVal); });
+  ['homeMpText','gcMpText'].forEach(id=>{ const el=$(id); if(el) el.textContent=mpValueText(mpVal); });
   if($('mpLabel')) $('mpLabel').textContent=mpLabelText(mpVal);
-  // 20MP 提醒：只在支持尺寸调节的流程上显示
+  // 16MP 提醒：只在支持尺寸调节的流程上显示
   const big = idx===MP_STEPS.length-1 && (!WF_NAME || sizeSupported());
   ['homeMpHint','gcMpHint'].forEach(id=>{ const el=$(id); if(el) el.style.display = big?'block':'none'; });
   updateQuickEst();
@@ -3669,7 +3672,7 @@ function onHomeMp(idx){
   const i = nearestMpIdx(idx);
   $('mp').value = i;
   syncMpEverywhere();
-  if(i===MP_STEPS.length-1) toast('已切到 20.0 MP 大图，生成耗时可能较长');
+  if(i===MP_STEPS.length-1) toast('已切到 16.0 MP 大图，生成耗时可能较长');
 }
 function cycleMp(){
   const next=(nearestMpIdx(($('mp')&&$('mp').value))+1)%MP_STEPS.length;
@@ -4612,3 +4615,4 @@ boot();
 </script>
 </body>
 </html>
+

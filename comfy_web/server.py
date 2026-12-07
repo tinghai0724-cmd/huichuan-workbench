@@ -28,6 +28,7 @@ import secrets
 import shutil
 import socket
 import sys
+import tempfile
 import textwrap
 import threading
 import time
@@ -45,6 +46,7 @@ sys.path.insert(0, ROOT)
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from comfy_gen import Comfy, ComfyError, convert_ui_to_api  # noqa: E402
+from canvas_store import CanvasStore  # noqa: E402
 
 def _load_config():
     """读取本机配置：config.local.json（不进仓库）> 环境变量 > 空。
@@ -1543,6 +1545,7 @@ CLIENT = Comfy(DEFAULTS["server"], DEFAULTS["user"], DEFAULTS["password"])
 REG = Registry(CLIENT)
 STORE = Store()
 FAV = FavoriteStore()
+CANVAS = CanvasStore(os.path.join(DATA_DIR, "canvas.json"))
 
 
 def _start_of_today():
@@ -2283,6 +2286,159 @@ def embed_patch(text, kind, html=True):
     return text
 
 
+# ============================ 画布（测试版） ============================
+CANVAS_IMAGE_WF = DEFAULTS.get("canvas_image_workflow") or "Minimax-H3-image-尘星.json"
+CANVAS_VIDEO_WF = DEFAULTS.get("canvas_video_workflow") or "minimax h3 图生视频.json"
+CANVAS_ASPECT = "16:9 (Widescreen)"
+CANVAS_MP = 0.4
+
+
+def _canvas_node(nid):
+    return CANVAS.node(nid)
+
+
+def _canvas_imgs(nid):
+    """节点上挂的参考图，返回 ComfyUI 文件名列表（丢掉空位）。"""
+    n = _canvas_node(nid) or {}
+    out = []
+    for it in (n.get("imgs") or []):
+        if isinstance(it, dict) and it.get("filename"):
+            out.append(it["filename"])
+        elif isinstance(it, str) and it:
+            out.append(it)
+    return out
+
+
+def _canvas_item(pid):
+    return next((i for i in STORE.items if i.get("prompt_id") == pid), None)
+
+
+def _canvas_upload(pid):
+    """把某个任务产出的图搬到 ComfyUI input，返回可直接填 LoadImage 的文件名。"""
+    item = _canvas_item(pid) or {}
+    files = [f for f in (item.get("files") or []) if f.get("filename")]
+    if not files:
+        raise ComfyError(404, "任务 %s 还没有产出文件" % pid)
+    f = files[0]
+    q = urllib.parse.urlencode({"filename": f["filename"],
+                                "subfolder": f.get("subfolder") or "",
+                                "type": f.get("type") or "output"})
+    raw = CLIENT.get("/api/view?" + q)
+    fd, tmp = tempfile.mkstemp(suffix=os.path.splitext(f["filename"])[1] or ".png")
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(raw)
+    try:
+        return CLIENT.upload_image(tmp)
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def _canvas_ref_images(n):
+    """按层决定参考图：定帧=产品多视角+风格卡，视频=上游定帧成品（不足则用产品图）。"""
+    kind = n.get("kind")
+    picked = []
+    if kind == "video":
+        ups = [l["from"] for l in CANVAS.get()["links"] if l["to"] == n["id"]]
+        for uid in ups:
+            u = _canvas_node(uid) or {}
+            if u.get("status") == "done" and u.get("result"):
+                try:
+                    picked.append(_canvas_upload(u["result"]))
+                except ComfyError:
+                    pass
+            if len(picked) >= 1:
+                break
+    if not picked:
+        data = CANVAS.get()
+        order = ["a_product"] + [x["id"] for x in data["nodes"]
+                                 if x["layer"] == "L0" and x["id"] != "a_product"]
+        for nid in order:
+            picked.extend(_canvas_imgs(nid))
+            if len(picked) >= (1 if kind == "video" else 4):
+                break
+    return picked[:1] if kind == "video" else picked[:4]
+
+
+def _canvas_status(n):
+    """合并 STORE 里的任务进度，回来就写进节点。"""
+    run = n.get("run") or {}
+    pid = run.get("pid")
+    if n.get("status") not in ("queued", "running") or not pid:
+        return n
+    try:
+        st = job_status(pid)
+    except Exception:                        # noqa: BLE001
+        return n
+    if st["status"] == "running":
+        n["status"] = "running"
+    if st["status"] in ("done", "error"):
+        n["status"] = st["status"]
+        n["result"] = pid if st["status"] == "done" else None
+        n["error"] = st.get("message") or ""
+        n["files"] = st.get("files") or []
+        CANVAS.save()
+    return n
+
+
+def _canvas_public():
+    data = CANVAS.get()
+    counts = {}
+    for n in data["nodes"]:
+        counts[n["layer"]] = counts.get(n["layer"], 0) + 1
+    layers = []
+    for L in data["layers"]:
+        used = counts.get(L["id"], 0)
+        lo, hi = L["budget"]
+        layers.append(dict(L, used=used,
+                           state="high" if used > hi else ("low" if used < lo else "ok")))
+    nodes = []
+    for n in data["nodes"]:
+        _canvas_status(n)                    # 直接改原对象，状态才会写回 canvas.json
+        nodes.append(dict(n))
+    return {"ok": True, "meta": data["meta"], "layers": layers,
+            "nodes": nodes, "links": data["links"],
+            "workflows": {"image": CANVAS_IMAGE_WF, "video": CANVAS_VIDEO_WF},
+            "params": {"aspect": CANVAS_ASPECT, "megapixels": CANVAS_MP}}
+
+
+def canvas_run(nid):
+    n = _canvas_node(nid)
+    if not n:
+        raise ComfyError(404, "节点不存在：%s" % nid)
+    kind = n.get("kind")
+    if kind in ("asset", "script"):
+        raise ComfyError(400, "资产层与脚本层不生成，只作为参考输入")
+    if kind in ("edit", "audio"):
+        # ComfyUI 侧没有剪辑/配乐节点，这里只做时间线占位，不谎称出片。
+        n["status"] = "done"
+        n["simulated"] = True
+        n["result"] = None
+        n["finished"] = time.time()
+        CANVAS.save()
+        return {"ok": True, "node": n, "simulated": True,
+                "message": "剪辑/配乐层为本地时间线模拟，未调用 ComfyUI"}
+    imgs = _canvas_ref_images(n)
+    if not imgs:
+        raise ComfyError(400, "节点没有可用参考图，请先在详情面板上传")
+    wf = CANVAS_VIDEO_WF if kind == "video" else CANVAS_IMAGE_WF
+    prompt = (n.get("prompt") or "").strip() or n.get("title") or "产品 TVC 定帧"
+    pid = submit_one(
+        workflow=wf, text=prompt, images=imgs, aspect=CANVAS_ASPECT, megapixels=CANVAS_MP,
+        width=None, height=None, seed=None, lora=None, prefix="canvas_" + nid,
+        origin="canvas", duration=5 if kind == "video" else None,
+    )
+    n["status"] = "queued"
+    n["run"] = {"pid": pid, "workflow": wf, "images": imgs, "at": time.time()}
+    n["result"] = None
+    n["error"] = ""
+    n["simulated"] = False
+    CANVAS.save()
+    return {"ok": True, "node": n, "pid": pid, "workflow": wf}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "ComfyWorkbench/2.0"
 
@@ -2650,6 +2806,13 @@ class Handler(BaseHTTPRequestHandler):
                                    "official": sum(1 for i in PRESETS.items if i["source"] == "official"),
                                    "custom": sum(1 for i in PRESETS.items if i["source"] == "custom")})
 
+            # ---- 画布（测试版） ----
+            if path == "/api/canvas":
+                try:
+                    return self._json(_canvas_public())
+                except Exception as e:           # noqa: BLE001
+                    return self._json({"ok": False, "error": str(e)}, 500)
+
             if path == "/api/updates":
                 return self._json({"items": UPDATES.items})
 
@@ -2974,6 +3137,46 @@ class Handler(BaseHTTPRequestHandler):
                 sub = data.get("subfolder", "")
                 name = data.get("name", "")
                 return self._json({"name": f"{sub}/{name}" if sub else name})
+
+            # ---- 画布（测试版） ----
+            if path == "/api/canvas/save":
+                p = self._payload()
+                for n in (p.get("nodes") or []):
+                    nid = n.get("id")
+                    if not nid:
+                        continue
+                    fields = {k: n[k] for k in ("x", "y", "w", "h", "title", "sub")
+                              if k in n and isinstance(n[k], (int, float, str))}
+                    CANVAS.patch(nid, fields)
+                if isinstance(p.get("meta"), dict):
+                    for k in ("name", "note"):
+                        if k in p["meta"]:
+                            CANVAS.get()["meta"][k] = p["meta"][k]
+                CANVAS.save()
+                return self._json({"ok": True})
+
+            if path == "/api/canvas/node":
+                p = self._payload()
+                nid = p.get("id") or ""
+                if not nid:
+                    return self._json({"error": "缺少 id"}, 400)
+                fields = {k: p[k] for k in ("prompt", "title", "sub", "imgs", "status", "result")
+                          if k in p}
+                n = CANVAS.patch(nid, fields)
+                if not n:
+                    return self._json({"error": "节点不存在"}, 404)
+                return self._json({"ok": True, "node": n})
+
+            if path == "/api/canvas/run":
+                p = self._payload()
+                try:
+                    return self._json(canvas_run(p.get("id") or ""))
+                except ComfyError as e:
+                    return self._json({"ok": False, "error": str(e)}, 400)
+
+            if path == "/api/canvas/reset":
+                CANVAS.reset()
+                return self._json({"ok": True})
 
             if path == "/api/generate":
                 p = self._payload()

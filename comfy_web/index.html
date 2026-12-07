@@ -1465,6 +1465,53 @@
     .cv-drawer{position:absolute;right:0;top:0;bottom:0;width:min(290px,86vw);z-index:8}
     .cv-spec{display:none}
   }
+
+  /* 多画布 / 工作流导入 / 手动节点 */
+  #genCanvas{position:relative}
+  .cv-canvas-sel{border:1px solid var(--line);background:var(--panel);color:var(--text);
+    border-radius:9px;padding:5px 8px;font-size:12px;font-family:inherit;max-width:200px;cursor:pointer}
+  .cv-imported{display:flex;gap:6px;flex-wrap:wrap;padding:0 14px 6px;flex:0 0 auto}
+  #genCanvas>.cv-layers{flex:0 0 auto;padding:0 14px 2px}
+  .cv-imp{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#12447f;
+    background:#e8f0ff;border:1px solid #cddcf6;border-radius:999px;padding:3px 9px;cursor:pointer}
+  .cv-imp i{font-style:normal;color:#6b7c93}
+  .cv-imp:hover{background:#dbe8ff}
+  .cv-pick{position:absolute;z-index:40;left:96px;top:96px;width:min(560px,78vw);max-height:66vh;
+    display:none;flex-direction:column;background:var(--panel);border:1px solid var(--line);
+    border-radius:14px;box-shadow:0 22px 48px rgba(9,20,40,.22);overflow:hidden}
+  .cv-pick.show{display:flex}
+  .cv-pick-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);font-size:12.5px}
+  .cv-pick-head span{font-size:11px;color:var(--dim)}
+  .cv-pick-head .cv-x{margin-left:auto;border:none;background:none;font-size:16px;color:var(--muted);cursor:pointer}
+  .cv-pick-search{margin:8px 12px 4px;border:1px solid var(--line);border-radius:9px;padding:7px 10px;
+    font-size:12px;font-family:inherit;background:var(--panel-2);color:var(--text);outline:none}
+  .cv-pick-list{overflow:auto;padding:6px 8px 10px}
+  .cv-pick-row{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:9px;cursor:pointer;font-size:12px}
+  .cv-pick-row:hover{background:var(--panel-2)}
+  .cv-pick-row b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+  .cv-pick-row em{font-style:normal;font-size:10px;color:#12447f;background:#e8f0ff;border:1px solid #d5e2f7;
+    border-radius:999px;padding:1px 7px;flex:none}
+  .cv-pick-row span{font-size:10px;color:var(--dim);flex:none}
+  .cv-menu{position:absolute;z-index:40;display:none;flex-direction:column;background:var(--panel);
+    border:1px solid var(--line);border-radius:11px;box-shadow:0 14px 30px rgba(9,20,40,.18);
+    padding:5px;left:280px;top:96px;min-width:168px}
+  .cv-menu.show{display:flex}
+  .cv-menu button{border:none;background:none;text-align:left;padding:8px 10px;border-radius:8px;
+    font-size:12px;font-family:inherit;color:var(--text);cursor:pointer}
+  .cv-menu button:hover{background:var(--panel-2)}
+  .cv-node .cv-textprev{width:100%;height:100%;overflow:hidden;padding:7px 8px;font-size:10.5px;
+    line-height:1.5;color:var(--muted);white-space:pre-wrap;word-break:break-word}
+  .cv-node .cv-wfbody{width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;
+    gap:4px;padding:8px 9px;font-size:10px;color:var(--muted);text-align:left}
+  .cv-node .cv-wfbody b{color:var(--text);font-size:11px;font-weight:600}
+  .cv-node .cv-wfbody code{font-size:9.5px;color:#4a5870;background:#eef4fd;border-radius:5px;padding:1px 5px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+  .cv-nsel{border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text);
+    font-size:10px;font-family:inherit;padding:2px 4px;max-width:100%}
+  .cv-savebody{width:100%;height:100%;display:flex;flex-direction:column;gap:5px;padding:7px 8px;justify-content:center}
+  .cv-savebody label{font-size:9.5px;color:var(--dim);display:flex;align-items:center;gap:5px}
+  .cv-savebody label span{width:26px;flex:none}
+  .cv-savebody .cv-nsel{flex:1;min-width:0}
 </style>
 </head>
 <body>
@@ -1738,13 +1785,18 @@
     <!-- 画布（测试版）：生成页里的子视图 · L0 资产 → L1 脚本 → L2 定帧 → L3 视频 → L4 剪辑 → L5 配乐 -->
     <div id="genCanvas">
       <div class="cv-bar">
-        <div class="cv-layers" id="cvLayers"></div>
+        <select class="cv-canvas-sel" id="cvSel" onchange="cvSwitch(this.value)" title="切换画布"></select>
+        <button class="btn" onclick="cvNewCanvas()" title="新建一张空白画布">＋ 画布</button>
+        <button class="btn" onclick="cvImportOpen()" id="cvImportBtn" title="从 ComfyUI 工作流里挑一张加进画布">▾ 加入工作流</button>
+        <button class="btn" onclick="cvAddNode()" title="新增参考图 / 文本框节点">＋ 节点</button>
         <span class="cv-spec" id="cvMeta">16:9 · 0.4MP · 5s</span>
         <button class="btn" onclick="cvFit()" title="适应窗口（F）">适应窗口</button>
         <button class="btn" onclick="cvRunAll()" id="cvRunAllBtn" title="一键全跑：L2 定帧 → 全部完成后自动接 L3 视频 → 最后补 L4 剪辑 / L5 配乐">▶ 全部运行</button>
         <button class="btn" onclick="cvLoad()" title="重新拉取节点与工作流状态">刷新</button>
         <button class="btn" onclick="cvReset()" title="回到六层模板">重置模板</button>
       </div>
+      <div class="cv-layers" id="cvLayers" style="padding:0 14px 6px"></div>
+      <div class="cv-imported" id="cvImported"></div>
       <div class="cv-body">
         <div class="cv-stage" id="cvStage">
           <div class="cv-world" id="cvWorld">
@@ -1763,6 +1815,17 @@
           <div class="cv-dbody" id="cvDBody"></div>
           <div class="cv-dfoot" id="cvDFoot"></div>
         </aside>
+      </div>
+      <div class="cv-pick" id="cvPick">
+        <div class="cv-pick-head"><b>加入工作流</b><span id="cvPickCnt"></span>
+          <button class="cv-imp" style="margin-left:auto;background:#fff" onclick="cvWfSync()" title="重新从 ComfyUI 拉一遍工作流列表">↻ 同步列表</button>
+          <button class="cv-x" onclick="cvImportClose()">✕</button></div>
+        <input class="cv-pick-search" id="cvPickQ" placeholder="搜索工作流，如 H3 / 抠图 / 文生图 / 首尾帧" oninput="cvPickRender()">
+        <div class="cv-pick-list" id="cvPickList"></div>
+      </div>
+      <div class="cv-menu" id="cvNodeMenu">
+        <button onclick="cvAddNodeGo('ref')">🖼 参考图节点</button>
+        <button onclick="cvAddNodeGo('text')">✏️ 文本框节点</button>
       </div>
     </div>
   </div>
@@ -4832,8 +4895,12 @@ async function doLibShare(){
 }
 
 /* ==================== 画布（测试版）：生成页里的子视图 ==================== */
-const CV_KIND={asset:'资产',script:'脚本',keyframe:'定帧',video:'视频',edit:'剪辑',audio:'配乐'};
+const CV_KIND={asset:'资产',script:'脚本',keyframe:'定帧',video:'视频',edit:'剪辑',audio:'配乐',
+  wfblock:'工作流',text:'文本框',ref:'参考图',save:'输出'};
 const CV_ST={idle:'待生成',queued:'排队中',running:'生成中',done:'已完成',error:'失败'};
+const CV_ASPECTS=['16:9 (Widescreen)','4:3 (Standard)','3:2 (Photo)','1:1 (Square)',
+  '9:16 (Portrait Widescreen)','3:4 (Portrait Standard)','2:3 (Portrait Photo)','21:9 (Ultrawide)'];
+const CV_MPS=[0.2,0.4,0.5,0.8,1,1.5,2];
 let CV={data:null,scale:.62,x:0,y:0,sel:null,drag:null,timer:null,saveT:null,tab:'gen'};
 const cvEsc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function cvToast(m,err){ try{ toast(m,!err); }catch(e){ console.log('[canvas]',m); } }
@@ -4894,6 +4961,9 @@ function cvRender(){
   }).join('');
   if($('cvLayers')) $('cvLayers').innerHTML=bar;
 
+  // 多画布下拉 + 已加入的工作流清单
+  cvChrome();
+
   // 画布上的层标签
   const tabs=d.layers.map(L=>{
     const ns=d.nodes.filter(n=>n.layer===L.id);
@@ -4905,18 +4975,63 @@ function cvRender(){
 
   // 节点
   $('cvNodes').innerHTML=d.nodes.map(n=>{
+    // 输出节点自己不跑，挂上上游工作流跑出来的成品，方便直接看/下载
+    if(n.kind==='save'&&!(n.files||[]).length){
+      const upLink=(d.links||[]).find(l=>l.to===n.id);
+      const up=upLink?d.nodes.find(x=>x.id===upLink.from):null;
+      if(up&&(up.files||[]).length) n.files=up.files.slice();
+    }
     let thumb='';
     const f=(n.files||[]).find(x=>/\.(png|jpe?g|webp)$/i.test(x.filename||''));
     const vf=(n.files||[]).find(x=>/\.(mp4|webm|mov)$/i.test(x.filename||''));
-    if(f) thumb=`<img src="${imgUrl(f,true)}" alt="" loading="lazy" decoding="async">`;
+    if(n.kind==='save'){
+      const asp=n.aspect||'16:9 (Widescreen)', mp=n.megapixels||0.4;
+      const prev=f?`<div style="display:flex;gap:5px;align-items:center;margin-top:1px">
+          <img src="${imgUrl(f,true)}" style="width:34px;height:23px;object-fit:cover;border-radius:5px">
+          <span style="font-size:9px;color:var(--dim)">成品</span></div>`
+        :(vf?`<div style="display:flex;gap:5px;align-items:center;margin-top:1px">
+          <video src="${imgUrl(vf,false)}" muted preload="metadata" style="width:40px;height:23px;object-fit:cover;border-radius:5px"></video>
+          <span style="font-size:9px;color:var(--dim)">成品 · 点 ⤢ 看</span></div>`:'');
+      thumb=`<div class="cv-savebody">
+        <label><span>画幅</span><select class="cv-nsel" data-asp="${n.id}" onclick="event.stopPropagation()">
+          ${CV_ASPECTS.map(a=>`<option value="${a}"${a===asp?' selected':''}>${a.replace(/ \(.*\)/,'')}</option>`).join('')}
+        </select></label>
+        <label><span>像素</span><select class="cv-nsel" data-mp="${n.id}" onclick="event.stopPropagation()">
+          ${CV_MPS.map(v=>`<option value="${v}"${Number(v)===Number(mp)?' selected':''}>${v} MP</option>`).join('')}
+        </select></label>
+        ${n.duration?`<label><span>时长</span><select class="cv-nsel" data-dur="${n.id}" onclick="event.stopPropagation()">
+          ${[3,4,5,6,8,10,15].map(v=>`<option value="${v}"${Number(v)===Number(n.duration)?' selected':''}>${v}s</option>`).join('')}
+        </select></label>`:''}
+        ${prev}
+      </div>`;
+    }
+    else if(f) thumb=`<img src="${imgUrl(f,true)}" alt="" loading="lazy" decoding="async">`;
     else if(vf) thumb=`<video src="${imgUrl(vf,false)}" muted playsinline preload="metadata"></video>`;
+    else if(n.kind==='wfblock'){
+      const wf=n.wf||{};
+      const nin=(CV.data.links||[]).filter(l=>l.to===n.id).length;
+      thumb=`<div class="cv-wfbody">
+        <b>${cvEsc(wf.file||'')}</b>
+        <div>${cvEsc(n.sub||'')}</div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px">
+          <code style="flex:none">输入 ${nin}</code>
+          <code style="flex:none">${cvEsc(wf.kind||'')}</code>
+        </div></div>`;
+    }
+    else if(n.kind==='text') thumb=`<div class="cv-textprev">${cvEsc((n.prompt||'').slice(0,300))||'空文本框 · 右侧面板写提示词'}</div>`;
+    else if(n.kind==='ref'){
+      const r0=(n.imgs||[])[0];
+      const rn=(r0&&typeof r0==='object')?r0.filename:r0;
+      thumb=rn?`<img src="${imgUrl({filename:rn,type:'input',subfolder:''},true)}" alt="">`
+               :`<div class="cv-ph">点节点上传参考图<br>（或拖图片到画布）</div>`;
+    }
     else if((n.files||[]).length) thumb=`<div class="cv-ph">🎬 ${cvEsc((n.files[0].filename||'').slice(0,20))}</div>`;
     else if(n.kind==='edit') thumb=`<div class="cv-ph">时间线占位<br>${cvEsc(n.sub||'')}</div>`;
     else if(n.kind==='audio') thumb=`<div class="cv-ph">音轨占位<br>${cvEsc(n.sub||'')}</div>`;
     else if(n.kind==='script') thumb=`<div class="cv-ph">${cvEsc(n.sub||'')}</div>`;
     else thumb=`<div class="cv-ph">${(n.imgs&&n.imgs.length)?'参考图 ×'+n.imgs.length:'未生成'}</div>`;
-    const canRun=n.kind!=='asset'&&n.kind!=='script';
-    const busy=(n.status==='queued'||n.status==='running')&&(n.kind==='keyframe'||n.kind==='video');
+    const canRun=['asset','script','text','ref','save'].indexOf(n.kind)<0;
+    const busy=(n.status==='queued'||n.status==='running')&&(n.kind==='keyframe'||n.kind==='video'||n.kind==='wfblock');
     const acts=(f||vf)?`<div class="cv-thumb-act">
         <button data-view="${n.id}" title="放大查看">⤢</button>
         <button data-dl="${n.id}" title="下载">⭳</button></div>`:'';
@@ -4932,7 +5047,7 @@ function cvRender(){
         <i class="cv-st ${n.status||'idle'}"></i>
         <span>${CV_ST[n.status||'idle']||n.status}</span>
         ${n.kind==='video'?'<span style="color:var(--dim)">5s</span>':''}
-        ${canRun?`<button class="cv-run" data-run="${n.id}">${n.kind==='edit'||n.kind==='audio'?'预览':'生成'}</button>`:''}
+        ${canRun?`<button class="cv-run" data-run="${n.id}">${n.kind==='edit'||n.kind==='audio'?'预览':(n.kind==='wfblock'?'运行':'生成')}</button>`:''}
       </div>
       ${busy?'<span class="cv-live"><i></i></span>':''}
     </div>`;
@@ -4948,6 +5063,155 @@ function cvRender(){
     const flow=(hot(a)||hot(b))?' flow':'';
     return `<path class="${flow.trim()}" d="M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}"/>`;
   }).join('');
+}
+
+/* ---------- 多画布 · 加入工作流 · 手动节点 ---------- */
+function cvChrome(){
+  const d=CV.data||{};
+  const act=(d.canvas&&d.canvas.id)||d.active||'';
+  const sel=$('cvSel');
+  if(sel){
+    const cvs=d.canvases&&d.canvases.length?d.canvases:[{id:act,name:'主画布',nodes:(d.nodes||[]).length}];
+    sel.innerHTML=cvs.map(c=>`<option value="${c.id}"${c.id===act?' selected':''}>${cvEsc(c.name)}（${c.nodes||0} 节点${c.imported?' · '+c.imported+' 工作流':''}）</option>`).join('');
+  }
+  const imp=$('cvImported');
+  if(imp){
+    const list=d.imported||[];
+    imp.innerHTML=list.length
+      ? list.map(w=>`<span class="cv-imp" onclick="cvSelect('${w.block}')" title="${cvEsc(w.file)}">
+          ⇄ ${cvEsc((w.file||'').replace(/\.json$/,'').slice(0,26))}<i>${cvEsc(w.kind||'')} · ${w.inputs||0} 输入</i></span>`).join('')
+        + `<span class="cv-imp" style="background:#fff" onclick="cvImportOpen()">＋ 再加一张</span>`
+      : `<span style="font-size:11px;color:var(--dim);line-height:1.7">这张画布还没有工作流 —— 点顶部「▾ 加入工作流」，会自动铺好提示词 / 参考图 / 输出节点。</span>`;
+  }
+}
+
+async function cvSwitch(id){
+  if(!id||(CV.data&&id===((CV.data.canvas||{}).id))) return;
+  try{
+    const r=await fetch('/api/canvas/switch',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id})});
+    const j=await r.json();
+    if(!j.ok) throw new Error(j.error||'切换失败');
+    CV.sel=null; cvCloseDrawer();
+    await cvLoad();
+    cvToast('已切到 '+(j.canvas&&j.canvas.name||id));
+  }catch(e){ cvToast('切换失败：'+e.message,true); cvLoad(); }
+}
+
+async function cvNewCanvas(){
+  const n=((CV.data&&CV.data.canvases)||[]).length+1;
+  try{
+    const r=await fetch('/api/canvas/new',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:'画布 '+n})});
+    const j=await r.json();
+    if(!j.ok) throw new Error(j.error||'新建失败');
+    CV.sel=null; cvCloseDrawer();
+    await cvLoad();
+    cvToast('已新建「'+(((j.canvas||{}).name)||'')+'」 · 双击画布下拉可改名');
+    cvImportOpen();
+  }catch(e){ cvToast('新建失败：'+e.message,true); }
+}
+
+async function cvRenameCanvas(){
+  const d=CV.data||{}, cur=(d.canvases||[]).find(c=>c.id===d.active);
+  const name=prompt('画布改名',(cur&&cur.name)||'画布');
+  if(name===null||!name.trim()) return;
+  try{
+    const r=await fetch('/api/canvas/rename',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id:d.active,name:name.trim()})});
+    const j=await r.json();
+    if(!j.ok) throw new Error(j.error||'改名失败');
+    await cvLoad(); cvToast('已改名为 '+name.trim());
+  }catch(e){ cvToast('改名失败：'+e.message,true); }
+}
+
+function cvImportOpen(){
+  const p=$('cvPick'); if(!p) return;
+  const btn=$('cvImportBtn'), box=$('genCanvas');
+  if(btn&&box){
+    const g=box.getBoundingClientRect(), b=btn.getBoundingClientRect();
+    const left=Math.max(8,Math.min(b.left-g.left, g.width-320));
+    p.style.left=left+'px';
+    p.style.top=(b.bottom-g.top+6)+'px';
+    p.style.width=Math.min(560, g.width-left-8)+'px';
+  }
+  p.classList.add('show');
+  if($('cvPickQ')) $('cvPickQ').value='';
+  cvPickRender();
+  if(!CV.wfs||!CV.wfs.length){
+    fetch('/api/canvas/workflows',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+      .then(r=>r.json()).then(j=>{ CV.wfs=j.rows||[]; cvPickRender(); }).catch(()=>{});
+  }
+}
+function cvImportClose(){ const p=$('cvPick'); if(p) p.classList.remove('show'); }
+
+async function cvWfSync(){
+  try{
+    const r=await fetch('/api/canvas/workflows',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const j=await r.json();
+    CV.wfs=j.rows||[]; cvPickRender();
+    cvToast('已同步 ComfyUI 工作流列表：'+(CV.wfs.length)+' 个');
+  }catch(e){ cvToast('同步失败：'+e.message,true); }
+}
+
+function cvPickRender(){
+  const box=$('cvPickList'); if(!box) return;
+  const rows=CV.wfs||[], q=(($('cvPickQ')||{}).value||'').trim().toLowerCase();
+  const hit=rows.filter(r=>!q||(r.name||'').toLowerCase().indexOf(q)>=0);
+  if($('cvPickCnt')) $('cvPickCnt').textContent=`ComfyUI 上 ${rows.length} 个 · 命中 ${hit.length}`;
+  box.innerHTML=hit.length
+    ? hit.map(r=>`<div class="cv-pick-row" onclick="cvImport('${cvEsc(r.name).replace(/'/g,'&#39;')}')">
+        <b title="${cvEsc(r.name)}">${cvEsc((r.name||'').replace(/\.json$/,''))}</b>
+        ${r.fav?'<em>书签</em>':''}
+        <span>${r.local?'本地已存':'需下载'}</span></div>`).join('')
+    : `<div style="padding:14px;font-size:11.5px;color:var(--dim)">没有匹配的工作流</div>`;
+}
+
+async function cvImport(name){
+  if(!name) return;
+  cvToast('正在解析 '+name+' …');
+  try{
+    const r=await fetch('/api/canvas/import',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({workflow:name})});
+    const j=await r.json();
+    if(!j.ok) throw new Error(j.error||'导入失败');
+    cvImportClose();
+    await cvLoad();
+    if(j.block) cvSelect(j.block);
+    cvToast(`已加入 ${j.nodes} 个节点（${(j.info||{}).kind||''}）`);
+  }catch(e){ cvToast('加入失败：'+e.message,true); }
+}
+
+function cvAddNode(){
+  const m=$('cvNodeMenu'); if(!m) return;
+  const btn=document.querySelector('#genCanvas [onclick="cvAddNode()"]');
+  if(btn){
+    const g=$('genCanvas').getBoundingClientRect(), b=btn.getBoundingClientRect();
+    m.style.left=(b.left-g.left)+'px';
+    m.style.top=(b.bottom-g.top+6)+'px';
+  }
+  m.classList.toggle('show');
+}
+async function cvAddNodeGo(kind){
+  const m=$('cvNodeMenu'); if(m) m.classList.remove('show');
+  try{
+    const r=await fetch('/api/canvas/add-node',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({kind})});
+    const j=await r.json();
+    if(!j.ok) throw new Error(j.error||'新增失败');
+    await cvLoad();
+    if(j.node&&j.node.id) cvSelect(j.node.id);
+    cvToast(kind==='ref'?'已加参考图节点（右侧上传图片）':'已加文本框节点（右侧写提示词）');
+  }catch(e){ cvToast('新增失败：'+e.message,true); }
+}
+
+function cvSaveOpt(id,field,val){
+  const n=(CV.data.nodes||[]).find(x=>x.id===id); if(!n) return;
+  const v=field==='aspect'?val:(field==='duration'?Number(val):Number(val));
+  n[field]=v;
+  fetch('/api/canvas/node',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id, [field]:v})}).catch(()=>{});
+  cvToast(field==='aspect'?('画幅改为 '+String(v).replace(/ \(.*\)/,'')):(field==='duration'?'时长 '+v+'s':'输出 '+v+' MP'));
 }
 
 /* ---------- 视图变换 ---------- */
@@ -5040,6 +5304,20 @@ function cvEvtBind(){
     if(nd && e.target.closest('.cv-thumb img, .cv-thumb video')){ cvOpenViewer(nd.dataset.id); return; }
     if(nd) cvSelect(nd.dataset.id);
   });
+  $('cvNodes').addEventListener('change',e=>{
+    const asp=e.target.closest('[data-asp]');
+    if(asp){ cvSaveOpt(asp.dataset.asp,'aspect',asp.value); return; }
+    const mp=e.target.closest('[data-mp]');
+    if(mp){ cvSaveOpt(mp.dataset.mp,'megapixels',mp.value); return; }
+    const du=e.target.closest('[data-dur]');
+    if(du){ cvSaveOpt(du.dataset.dur,'duration',du.value); }
+  });
+  if($('cvSel')) $('cvSel').addEventListener('dblclick',cvRenameCanvas);
+  document.addEventListener('click',e=>{
+    const pick=$('cvPick'), menu=$('cvNodeMenu');
+    if(pick&&pick.classList.contains('show')&&!pick.contains(e.target)&&!e.target.closest('#cvImportBtn')) cvImportClose();
+    if(menu&&menu.classList.contains('show')&&!menu.contains(e.target)&&!e.target.closest('[onclick="cvAddNode()"]')) menu.classList.remove('show');
+  });
   window.addEventListener('keydown',e=>{
     const box=$('genCanvas');
     if(!box||!box.classList.contains('show')) return;
@@ -5103,8 +5381,8 @@ function cvDrawer(){
       规格 ${(wf.aspect||'').replace(/ \(.*\)/,'')} / ${wf.megapixels}MP${wf.duration_sec?' / '+wf.duration_sec+'s':''}，ComfyUI 里同名文件可直接打开跑。</div></div>`;
   }
 
-  if(n.kind!=='asset'&&n.kind!=='script'){
-    body+=`<div><div class="cv-sec">提示词</div>
+  if(n.kind==='text'||n.kind==='keyframe'||n.kind==='video'){
+    body+=`<div><div class="cv-sec">${n.kind==='text'?'文本内容（写进工作流的提示词节点）':'提示词'}</div>
       <textarea id="cvPrompt" placeholder="这个节点的提示词">${cvEsc(n.prompt||'')}</textarea></div>`;
   }
   if(n.kind==='keyframe'||n.kind==='video'||n.kind==='asset'){
@@ -5123,16 +5401,55 @@ function cvDrawer(){
   if(n.kind==='edit'||n.kind==='audio'){
     body+=`<div class="cv-sim">这一层在 ComfyUI 侧没有对应节点：点击运行只做本地时间线占位，不会真的出片或出声。${n.kind==='audio'?'配乐结构：BPM 110–115，2.3s 冲击点对齐第一个剪辑点。':''}</div>`;
   }
+  if(n.kind==='ref'){
+    body+=`<div><div class="cv-sec">参考图（写进 ${cvEsc(((n.wf_field||{}).type)||'LoadImage')} #${cvEsc(String(((n.wf_field||{}).nid)||'—'))}）</div>
+      <div class="cv-refs">${refs}</div>
+      <div style="font-size:10px;color:var(--dim);margin-top:5px">上传后自动写进这张工作流的 LoadImage；多张参考图会按顺序占位。</div></div>`;
+  }
+  if(n.kind==='save'){
+    const asp=n.aspect||'16:9 (Widescreen)', mp=n.megapixels||0.4;
+    const px={ '16:9 (Widescreen)':[16,9],'4:3 (Standard)':[4,3],'3:2 (Photo)':[3,2],'1:1 (Square)':[1,1],
+      '9:16 (Portrait Widescreen)':[9,16],'3:4 (Portrait Standard)':[3,4],'2:3 (Portrait Photo)':[2,3],'21:9 (Ultrawide)':[21,9] }[asp]||[16,9];
+    const wpx=Math.round(Math.sqrt(mp*1e6*px[0]/px[1])/8)*8, hpx=Math.round(wpx*px[1]/px[0]/8)*8;
+    body+=`<div><div class="cv-sec">输出设置（${cvEsc(n.sub||'SaveImage')} #${cvEsc(String(((n.wf_field||{}).nid)||'—'))}）</div>
+      <div class="cv-kv"><span>画幅</span><b><select class="cv-nsel" id="cvSAsp" style="font-size:11px;padding:3px 5px;max-width:170px">
+        ${CV_ASPECTS.map(a=>`<option value="${a}"${a===asp?' selected':''}>${a}</option>`).join('')}</select></b></div>
+      <div class="cv-kv"><span>像素</span><b><select class="cv-nsel" id="cvSMp" style="font-size:11px;padding:3px 5px;max-width:170px">
+        ${CV_MPS.map(v=>`<option value="${v}"${Number(v)===Number(mp)?' selected':''}>${v} MP</option>`).join('')}</select></b></div>
+      ${n.duration?`<div class="cv-kv"><span>时长</span><b><select class="cv-nsel" id="cvSDur" style="font-size:11px;padding:3px 5px;max-width:170px">
+        ${[3,4,5,6,8,10,15].map(v=>`<option value="${v}"${Number(v)===Number(n.duration)?' selected':''}>${v}s</option>`).join('')}</select></b></div>`:''}
+      <div class="cv-kv"><span>实际分辨率</span><b style="font-weight:500">${wpx} × ${hpx}（约 ${mp} MP）</b></div>
+      <div style="font-size:10px;color:var(--muted);margin-top:3px">改完直接运行工作流节点，像素与画幅会写进 ResolutionSelector / 保存节点。</div></div>`;
+  }
+  if(n.kind==='wfblock'){
+    const wf=n.wf||{};
+    const ups=(CV.data.links||[]).filter(l=>l.to===n.id).map(l=>(CV.data.nodes||[]).find(x=>x.id===l.from)).filter(Boolean);
+    body+=`<div><div class="cv-sec">工作流</div>
+      <div class="cv-wf"><b>${cvEsc(wf.file||'')}</b><br>
+      类型 ${cvEsc(wf.kind||'—')} · 节点 ${(wf.saves||[]).length?'输出 '+wf.saves.length:'—'}${wf.duration?' · '+wf.duration+'s':''}${wf.seed?' · seed '+wf.seed:''}<br>
+      在 ComfyUI 里同名文件可直接打开跑。</div></div>
+      <div><div class="cv-sec">输入（${ups.length}）</div>
+      ${ups.length?ups.map(u=>`<div class="cv-kv"><span>${CV_KIND[u.kind]||u.kind}</span><b style="font-weight:500;cursor:pointer" onclick="cvSelect('${u.id}')">${cvEsc(u.title)}</b></div>`).join(''):'<div style="font-size:10.5px;color:var(--dim)">还没有输入节点，用「＋ 节点」加参考图 / 文本框</div>'}
+      <div style="font-size:10px;color:var(--muted);margin-top:4px">运行时会把这些文本和图片写进工作流对应节点再提交。</div></div>`;
+  }
   if(n.error) body+=`<div class="cv-note">${cvEsc(n.error)}</div>`;
   if(n.files&&n.files.length){
     body+=`<div><div class="cv-sec">产出</div><div style="font-size:11px;color:var(--muted);line-height:1.7">${n.files.map(f=>cvEsc(f.filename)).join('<br>')}</div></div>`;
   }
   $('cvDBody').innerHTML=body;
+  const noRun=['asset','script','text','ref','save'].indexOf(n.kind)>=0;
   $('cvDFoot').innerHTML=`<button class="cv-btn" onclick="cvCloseDrawer()">关闭</button>
-    <button class="cv-btn primary" id="cvRunBtn" onclick="cvRun('${n.id}')" ${(n.kind==='asset'||n.kind==='script')?'disabled':''}>
-      ${n.kind==='edit'||n.kind==='audio'?'模拟运行':'运行节点'}</button>`;
-  const ta=$('cvPrompt');
-  if(ta) ta.addEventListener('blur',()=>cvPatch(n.id,{prompt:ta.value}));
+    <button class="cv-btn primary" id="cvRunBtn" onclick="cvRun('${n.id}')" ${noRun?'disabled':''}>
+      ${n.kind==='edit'||n.kind==='audio'?'模拟运行':(n.kind==='wfblock'?'运行工作流':'运行节点')}</button>`;
+  const ty1=$('cvPrompt');
+  if(ty1) ty1.addEventListener('blur',()=>cvPatch(n.id,{prompt:ty1.value}));
+  const bindSel=(eid,field,redraw)=>{
+    const el=$(eid); if(!el) return;
+    el.addEventListener('change',()=>{ cvSaveOpt(n.id,field,el.value); if(redraw){ cvRender(); cvDrawer(); } });
+  };
+  bindSel('cvSAsp','aspect',true);
+  bindSel('cvSMp','megapixels',true);
+  bindSel('cvSDur','duration',false);
   $('cvDrawer').classList.add('show');
 }
 

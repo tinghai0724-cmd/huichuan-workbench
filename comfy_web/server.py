@@ -2340,6 +2340,367 @@ def _canvas_node(nid):
     return CANVAS.node(nid)
 
 
+# ===== 画布：任意工作流导入 =====
+# 把 ComfyUI 的一张工作流拆成「输入节点（提示词 / 参考图）+ 工作流节点 + 输出节点」放进画布，
+# 输出节点里能改画幅比例和像素，运行时就地改这张工作流的对应输入再提交。
+CANVAS_WF_CACHE = {"at": 0.0, "rows": []}
+
+_TEXT_TYPES = ("PrimitiveStringMultiline", "PrimitiveString", "CLIPTextEncode",
+               "CLIPTextEncodeSDXL", "TextEncodeQwenImageEdit")
+_REF_TYPES = ("LoadImage", "LoadImageMask", "LoadImageOutput")
+_SAVE_IMAGE = ("SaveImage", "SaveAnimatedWEBP", "SaveAnimatedPNG")
+_SAVE_VIDEO = ("SaveVideo", "VHS_VideoCombine", "SaveWEBM")
+
+
+def _wf_rows(force=False):
+    """ComfyUI 上的工作流清单（带书签标记）；30 秒缓存，避免每次都打 ComfyUI。"""
+    if not force and time.time() - CANVAS_WF_CACHE["at"] < 30:
+        return CANVAS_WF_CACHE["rows"]
+    try:
+        data = CLIENT.get("/api/userdata?dir=workflows")
+        names = data if isinstance(data, list) else json.loads(data or "[]")
+    except Exception:                            # noqa: BLE001
+        names = sorted(REG.files)
+    try:
+        favs = set(REG.favorites() or [])
+    except Exception:                            # noqa: BLE001
+        favs = set()
+    wdir = DEFAULTS["workflow_dir"]
+    rows = [{"name": n, "fav": n in favs,
+             "local": os.path.exists(os.path.join(wdir, n))}
+            for n in sorted(names, key=lambda s: s.lower())]
+    CANVAS_WF_CACHE["at"] = time.time()
+    CANVAS_WF_CACHE["rows"] = rows
+    return rows
+
+
+def _wf_local(name):
+    """确保工作流在本地有一份，并让 Registry 认它（不要求是书签）。"""
+    path = REG.files.get(name) or os.path.join(DEFAULTS["workflow_dir"], name)
+    if not os.path.exists(path) or os.path.getsize(path) < 200:
+        enc = urllib.parse.quote("workflows/" + name, safe="")
+        raw = CLIENT.get("/api/userdata/" + enc)
+        blob = raw if isinstance(raw, bytes) else json.dumps(raw, ensure_ascii=False).encode("utf-8")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(blob)
+    if not REG.files.get(name):
+        REG.files[name] = path
+        with REG._lock:
+            REG.base.pop(name, None)
+            REG.caps.pop(name, None)
+            REG.errors.pop(name, None)
+        if name not in REG.names:
+            REG.names = sorted(list(REG.names) + [name])
+    return path
+
+
+def _wf_analyze(name):
+    """解析一张工作流：提示词 / 参考图 / 输出 / 尺寸 / 时长 / 种子。"""
+    path = _wf_local(name)
+    with open(path, "r", encoding="utf-8-sig") as f:
+        wf = json.load(f)
+    nodes = {str(n.get("id")): n for n in (wf.get("nodes") or [])}
+    texts, refs, saves = [], [], []
+    for nid, n in nodes.items():
+        t = str(n.get("type") or "")
+        wv = n.get("widgets_values")
+        title = str(n.get("title") or "")
+        if t in _TEXT_TYPES:
+            val = ""
+            if isinstance(wv, list) and wv and isinstance(wv[0], str) and len(wv[0]) > 8:
+                val = wv[0]
+            elif isinstance(wv, str):
+                val = wv
+            if val:
+                texts.append({"nid": nid, "type": t, "title": title or t,
+                              "chars": len(val), "value": val})
+        elif t in _REF_TYPES:
+            refs.append({"nid": nid, "type": t, "title": title or t,
+                         "value": (wv[0] if isinstance(wv, list) and wv else "")})
+        elif t in _SAVE_IMAGE or t in _SAVE_VIDEO:
+            saves.append({"nid": nid, "type": t,
+                          "title": title or t,
+                          "kind": "视频" if t in _SAVE_VIDEO else "图像",
+                          "prefix": (wv[0] if isinstance(wv, list) and wv else "")})
+    size = next((nid for nid, n in nodes.items() if n.get("type") == "ResolutionSelector"), None)
+    if size is None:
+        size = next((nid for nid, n in nodes.items()
+                     if str(n.get("type") or "").startswith("Empty")), None)
+    dur = None
+    for nid, n in nodes.items():
+        if n.get("type") == "PrimitiveFloat" and str(n.get("title") or "").lower().find("duration") >= 0:
+            dur = nid
+            break
+    if dur is None:
+        for nid, n in nodes.items():
+            if n.get("type") == "PrimitiveFloat":
+                dur = nid
+                break
+    seed = next((nid for nid, n in nodes.items()
+                 if n.get("type") in ("RandomNoise", "KSampler", "KSamplerAdvanced")), None)
+    kind = "视频" if any(s["kind"] == "视频" for s in saves) else "图像"
+    return {"file": name, "kind": kind, "nodes": len(nodes), "texts": texts,
+            "refs": refs, "saves": saves, "size": size, "duration": dur, "seed": seed}
+
+
+def _canvas_layer_w():
+    data = CANVAS.get()
+    if not any(l["id"] == "W" for l in data["layers"]):
+        data["layers"].append({"id": "W", "name": "工作流", "en": "WORKFLOW",
+                               "budget": [0, 40], "constraint": "一张工作流一组，输入接上游产出",
+                               "note": "从 ComfyUI 拉进来的任意工作流"})
+    return data
+
+
+def canvas_import_workflow(name, force_new=False):
+    """把工作流放进当前画布：工作流节点 + 提示词/参考图输入 + 保存输出。"""
+    name = (name or "").strip()
+    if not name:
+        raise ComfyError(400, "缺少工作流名")
+    info = _wf_analyze(name)
+    data = _canvas_layer_w()
+    tag = uuid.uuid4().hex[:6]
+    base_x, base_y = 2600, 60
+    if data["nodes"]:
+        base_y = max((n.get("y", 0) + n.get("h", 168) for n in data["nodes"]), default=0) + 120
+    block_id = "wf_" + tag
+    title = re.sub(r"_000\d+_?$", "", os.path.splitext(name)[0]).replace("_", " ")
+    title = title.replace("MiniMaxH3", "MiniMax H3")
+    inputs = len(info["texts"]) + len(info["refs"])
+    sub = "%s · %d 节点 → 输入 %d / 输出 %d" % (info["kind"], info["nodes"], inputs, len(info["saves"]))
+    nodes, links = [], []
+
+    nodes.append({"id": block_id, "layer": "W", "kind": "wfblock", "title": title, "sub": sub,
+                  "x": base_x, "y": base_y, "w": 250, "h": 178, "status": "idle", "prompt": "",
+                  "img": None, "run": None, "badge": info["kind"], "budget_note": "",
+                  "template": "导入工作流",
+                  "wf": {"file": name, "kind": info["kind"], "size": info["size"],
+                         "duration": info["duration"], "seed": info["seed"],
+                         "saves": [{"nid": s["nid"], "type": s["type"], "kind": s["kind"]} for s in info["saves"]]}})
+
+    ty = base_y
+    for i, t in enumerate(info["texts"][:4]):
+        nid = "tx_%s_%s" % (tag, t["nid"])
+        nodes.append({"id": nid, "layer": "W", "kind": "text", "title": t["title"][:22],
+                      "sub": "提示词 · %d 字" % t["chars"], "x": base_x - 300, "y": ty,
+                      "w": 270, "h": 168, "status": "idle", "prompt": t["value"],
+                      "badge": "文本", "template": "工作流输入",
+                      "wf_field": {"file": name, "nid": t["nid"], "type": t["type"], "slot": "text"}})
+        links.append({"from": nid, "to": block_id, "kind": "text"})
+        ty += 186
+
+    ry = ty
+    for i, r in enumerate(info["refs"][:4]):
+        nid = "rf_%s_%s" % (tag, r["nid"])
+        nodes.append({"id": nid, "layer": "W", "kind": "ref", "title": "参考图 · " + r["title"][:16],
+                      "sub": "LoadImage #%s" % r["nid"], "x": base_x - 300, "y": ry,
+                      "w": 270, "h": 176, "status": "idle", "prompt": "",
+                      "imgs": [], "badge": "参考图", "template": "工作流输入",
+                      "wf_field": {"file": name, "nid": r["nid"], "type": r["type"], "slot": "image"}})
+        links.append({"from": nid, "to": block_id, "kind": "image"})
+        ry += 194
+
+    s = info["saves"][0] if info["saves"] else None
+    if s:
+        sid = "sv_" + tag
+        nodes.append({"id": sid, "layer": "W", "kind": "save", "title": "输出 · " + s["title"][:16],
+                      "sub": s["type"], "x": base_x + 300, "y": base_y, "w": 246, "h": 190,
+                      "status": "idle", "prompt": "", "badge": s["kind"], "template": "输出节点",
+                      "aspect": CANVAS_ASPECT, "megapixels": CANVAS_MP,
+                      "duration": CANVAS_DURATION if info["kind"] == "视频" else None,
+                      "save_prefix": "canvas_" + tag,
+                      "wf_field": {"file": name, "nid": s["nid"], "type": s["type"],
+                                   "slot": "save", "kind": s["kind"]}})
+        links.append({"from": block_id, "to": sid, "kind": "data"})
+
+    CANVAS.add_nodes(nodes, links)
+    data["imported"].append({"file": name, "block": block_id, "at": time.time(),
+                             "kind": info["kind"], "inputs": inputs})
+    CANVAS.save()
+    return {"ok": True, "imported": name, "block": block_id, "nodes": len(nodes),
+            "info": {k: info[k] for k in ("kind", "nodes", "size", "duration")},
+            "inputs": [{"id": n["id"], "kind": n["kind"], "title": n["title"]} for n in nodes]}
+
+
+def _canvas_wf_inputs(block_id):
+    """工作流节点的输入：提示词、参考图、输出设置。"""
+    data = CANVAS.get()
+    ups = [l["from"] for l in data["links"] if l["to"] == block_id]
+    texts, imgs, save = [], [], None
+    for uid in ups:
+        n = _canvas_node(uid)
+        if not n:
+            continue
+        if n.get("kind") == "text" and (n.get("prompt") or "").strip():
+            texts.append(((n.get("wf_field") or {}).get("nid"), n["prompt"]))
+        elif n.get("kind") == "ref":
+            for it in (n.get("imgs") or []):
+                if isinstance(it, dict) and it.get("filename"):
+                    imgs.append(it["filename"])
+                elif isinstance(it, str) and it:
+                    imgs.append(it)
+        elif n.get("kind") == "save":
+            save = n
+    if save is None:                      # 输出节点在画布上是下游，往 from==block 的方向找
+        for l in data["links"]:
+            if l.get("from") == block_id:
+                dn = _canvas_node(l.get("to"))
+                if dn and dn.get("kind") == "save":
+                    save = dn
+                    break
+    return texts, imgs, save
+
+
+def canvas_run_wf(block_id):
+    """按画布上的输入改这张工作流的对应节点，再提交。"""
+    n = _canvas_node(block_id)
+    if not n or n.get("kind") != "wfblock":
+        raise ComfyError(404, "不是工作流节点：%s" % block_id)
+    if n.get("status") in ("queued", "running"):
+        raise ComfyError(400, "这张工作流正在跑，先等它结束")
+    meta = n.get("wf") or {}
+    file = meta.get("file")
+    texts, imgs, save = _canvas_wf_inputs(block_id)
+    if not texts and not imgs:
+        raise ComfyError(400, "工作流没有可用的提示词或参考图，先连上输入节点")
+    aspect = (save or {}).get("aspect") or CANVAS_ASPECT
+    mp = (save or {}).get("megapixels") or CANVAS_MP
+    dur = (save or {}).get("duration")
+    prefix = (save or {}).get("save_prefix") or ("canvas_" + block_id)
+    _wf_local(file)                       # 服务重启后 Registry 里可能没有这张（非书签）工作流
+    api = REG.base_prompt(file)
+    for nid, val in texts:
+        nd = api.get(str(nid))
+        if not nd:
+            continue
+        for k in ("value", "text", "text_g", "prompt"):
+            if k in nd.get("inputs", {}) and isinstance(nd["inputs"][k], str):
+                nd["inputs"][k] = val
+                break
+    if imgs:
+        refs = [x for x in (_canvas_node(l["from"]) for l in CANVAS.get()["links"]
+                            if l["to"] == block_id) if x and x.get("kind") == "ref"]
+        slots = []
+        for r in refs:
+            f = (r.get("wf_field") or {}).get("nid")
+            if f:
+                slots.append(str(f))
+        for i, fn in enumerate(imgs):
+            if i < len(slots) and str(slots[i]) in api:
+                api[str(slots[i])]["inputs"]["image"] = fn
+            else:
+                for sid in slots:
+                    if str(sid) in api:
+                        api[str(sid)]["inputs"]["image"] = fn
+                        break
+    size = str(meta.get("size") or "")
+    if size and size in api:
+        ins = api[size]["inputs"]
+        if "aspect_ratio" in ins:
+            ins["aspect_ratio"] = aspect
+        if "megapixels" in ins:
+            ins["megapixels"] = float(mp)
+        if "width" in ins and isinstance(ins["width"], int):
+            ins["width"] = max(64, int(round((float(mp) * 1e6) ** 0.5 * 4 / 3 / 8) * 8))
+        if "height" in ins and isinstance(ins["height"], int):
+            ins["height"] = max(64, int(round((float(mp) * 1e6) / max(1, ins.get("width", 1)) / 8) * 8))
+    dur_node = str(meta.get("duration") or "")
+    if dur and dur_node and dur_node in api:
+        for k in ("value", "float", "number"):
+            if k in api[dur_node]["inputs"]:
+                api[dur_node]["inputs"][k] = float(dur)
+                break
+    for s in (meta.get("saves") or []):
+        nd = api.get(str(s["nid"]))
+        if nd and "filename_prefix" in nd.get("inputs", {}):
+            nd["inputs"]["filename_prefix"] = prefix
+    res = _canvas_wf_submit(api)
+    if res.get("node_errors"):
+        raise ComfyError(200, json.dumps(res["node_errors"], ensure_ascii=False))
+    pid = res["prompt_id"]
+    st = {"id": pid, "prompt_id": pid, "workflow": file,
+          "prompt": (texts[0][1][:200] if texts else ""), "aspect": aspect,
+          "megapixels": mp, "status": "queued", "created": time.time(),
+          "files": [], "origin": "canvas", "images": imgs,
+          "kind": "视频" if meta.get("kind") == "视频" else "",
+          "duration": (float(dur) if dur else None)}
+    STORE.add(st)
+    threading.Thread(target=watch, args=(pid,), daemon=True).start()
+    n["status"] = "queued"
+    n["run"] = {"pid": pid, "workflow": file, "images": imgs, "at": time.time()}
+    n["result"] = None
+    n["error"] = ""
+    CANVAS.save()
+    return {"ok": True, "node": n, "pid": pid, "workflow": file}
+
+
+def _canvas_wf_submit(api):
+    """提交工作流。ComfyUI 正在加载大模型时 /api/prompt 可能几十秒不回包，
+    这时用 client_id 去队列/历史里把 prompt_id 找回来，别当成失败。"""
+    cid = uuid.uuid4().hex
+    try:
+        return CLIENT.submit(api, client_id=cid)
+    except TimeoutError:
+        for _ in range(12):
+            pid = _canvas_wf_find(cid)
+            if pid:
+                return {"prompt_id": pid, "number": 0, "node_errors": {}}
+            time.sleep(5)
+        raise
+
+
+def _canvas_wf_find(cid):
+    """按 client_id 在 ComfyUI 队列和历史里找 prompt_id。"""
+    try:
+        q = CLIENT.get("/api/queue") or {}
+    except Exception:                        # noqa: BLE001
+        q = {}
+    for key in ("queue_running", "queue_pending"):
+        for it in (q.get(key) or []):
+            try:
+                extra = it[3] if len(it) > 3 else {}
+                if isinstance(extra, dict) and extra.get("client_id") == cid:
+                    return it[1]
+            except Exception:                # noqa: BLE001
+                continue
+    try:
+        hist = CLIENT.get("/api/history?max_items=20") or {}
+    except Exception:                        # noqa: BLE001
+        hist = {}
+    for pid, entry in (hist or {}).items():
+        pr = entry.get("prompt") if isinstance(entry, dict) else None
+        if isinstance(pr, list) and len(pr) > 3 and isinstance(pr[3], dict) \
+                and pr[3].get("client_id") == cid:
+            return pid
+    return None
+
+
+def canvas_add_node(kind, x=None, y=None):
+    """画布里手动加节点：参考图 / 文本框（对应 ComfyUI 里的 LoadImage、文本节点）。"""
+    kind = (kind or "").strip()
+    if kind not in ("ref", "text"):
+        raise ComfyError(400, "只支持新增参考图或文本框")
+    tid = uuid.uuid4().hex[:6]
+    data = CANVAS.get()
+    if x is None:
+        x = 120 + 20 * (len(data["nodes"]) % 6)
+    if y is None:
+        y = max((n.get("y", 0) + n.get("h", 168) for n in data["nodes"]), default=0) + 90
+    if kind == "ref":
+        n = {"id": "rf_" + tid, "layer": "W" if any(l["id"] == "W" for l in data["layers"]) else "L0",
+             "kind": "ref", "title": "参考图", "sub": "上传一张图当输入", "x": x, "y": y,
+             "w": 256, "h": 176, "status": "idle", "prompt": "", "imgs": [],
+             "badge": "参考图", "template": "手动添加"}
+    else:
+        n = {"id": "tx_" + tid, "layer": "W" if any(l["id"] == "W" for l in data["layers"]) else "L1",
+             "kind": "text", "title": "文本框", "sub": "写提示词，可拖到工作流上", "x": x, "y": y,
+             "w": 270, "h": 168, "status": "idle", "prompt": "",
+             "badge": "文本", "template": "手动添加"}
+    CANVAS.add_nodes([n])
+    return {"ok": True, "node": n}
+
+
 def _canvas_imgs(nid):
     """节点上挂的参考图，返回 ComfyUI 文件名列表（丢掉空位）。"""
     n = _canvas_node(nid) or {}
@@ -2443,6 +2804,10 @@ def _canvas_public():
         nodes.append(dict(n))
     return {"ok": True, "meta": data["meta"], "layers": layers,
             "nodes": nodes, "links": data["links"],
+            "canvas": {"id": data.get("id"), "name": data.get("name")},
+            "canvases": CANVAS.list_canvases(),
+            "imported": data.get("imported") or [],
+            "workflow_rows": _wf_rows(),
             "workflows": {"image": CANVAS_IMAGE_WF, "video": CANVAS_VIDEO_WF},
             "wf_map": _canvas_wf_meta(),
             "autochain": dict(_AUTOCHAIN),
@@ -2557,8 +2922,10 @@ def canvas_run(nid, force=False):
     if n.get("status") in ("queued", "running"):
         raise ComfyError(400, "节点正在生成中，先等它跑完")
     kind = n.get("kind")
-    if kind in ("asset", "script"):
-        raise ComfyError(400, "资产层与脚本层不生成，只作为参考输入")
+    if kind == "wfblock":
+        return canvas_run_wf(nid)
+    if kind in ("asset", "script", "text", "ref", "save"):
+        raise ComfyError(400, "输入 / 输出节点本身不生成，运行它所属的工作流节点即可")
     if kind in ("edit", "audio"):
         # ComfyUI 侧没有剪辑/配乐节点，这里只做时间线占位，不谎称出片。
         n["status"] = "done"
@@ -3308,7 +3675,8 @@ class Handler(BaseHTTPRequestHandler):
                 nid = p.get("id") or ""
                 if not nid:
                     return self._json({"error": "缺少 id"}, 400)
-                fields = {k: p[k] for k in ("prompt", "title", "sub", "imgs", "status", "result")
+                fields = {k: p[k] for k in ("prompt", "title", "sub", "imgs", "status", "result",
+                                            "aspect", "megapixels", "duration", "save_prefix")
                           if k in p}
                 n = CANVAS.patch(nid, fields)
                 if not n:
@@ -3333,6 +3701,65 @@ class Handler(BaseHTTPRequestHandler):
                 p = self._payload()
                 try:
                     return self._json(canvas_run_all(bool(p.get("force"))))
+                except ComfyError as e:
+                    return self._json({"ok": False, "error": str(e)}, 400)
+
+            if path == "/api/canvas/workflows":
+                return self._json({"ok": True, "rows": _wf_rows(force=True)})
+
+            if path == "/api/canvas/import":
+                p = self._payload()
+                try:
+                    return self._json(canvas_import_workflow(p.get("workflow") or p.get("name")))
+                except ComfyError as e:
+                    return self._json({"ok": False, "error": str(e)}, 400)
+                except Exception as e:                      # noqa: BLE001
+                    return self._json({"ok": False, "error": "%s: %s" % (type(e).__name__, e)}, 500)
+
+            if path == "/api/canvas/add-node":
+                p = self._payload()
+                try:
+                    return self._json(canvas_add_node(p.get("kind"), p.get("x"), p.get("y")))
+                except ComfyError as e:
+                    return self._json({"ok": False, "error": str(e)}, 400)
+
+            if path == "/api/canvas/remove-node":
+                p = self._payload()
+                n = CANVAS.node(p.get("id") or "")
+                if not n:
+                    return self._json({"ok": False, "error": "节点不存在"}, 404)
+                CANVAS.remove_node(n["id"])
+                return self._json({"ok": True})
+
+            if path == "/api/canvas/new":
+                p = self._payload()
+                c = CANVAS.new_canvas(p.get("name"))
+                return self._json({"ok": True, "canvas": {"id": c["id"], "name": c["name"]},
+                                   "canvases": CANVAS.list_canvases()})
+
+            if path == "/api/canvas/switch":
+                p = self._payload()
+                c = CANVAS.switch(p.get("id") or "")
+                if not c:
+                    return self._json({"ok": False, "error": "画布不存在"}, 404)
+                return self._json({"ok": True, "canvas": {"id": c["id"], "name": c["name"]}})
+
+            if path == "/api/canvas/rename":
+                p = self._payload()
+                c = CANVAS.rename(p.get("id") or CANVAS.active_id(), p.get("name") or "画布")
+                if not c:
+                    return self._json({"ok": False, "error": "画布不存在"}, 404)
+                return self._json({"ok": True, "canvases": CANVAS.list_canvases()})
+
+            if path == "/api/canvas/delete":
+                p = self._payload()
+                ok = CANVAS.delete(p.get("id") or "")
+                return self._json({"ok": bool(ok), "canvases": CANVAS.list_canvases()})
+
+            if path == "/api/canvas/run-wf":
+                p = self._payload()
+                try:
+                    return self._json(canvas_run_wf(p.get("id") or ""))
                 except ComfyError as e:
                     return self._json({"ok": False, "error": str(e)}, 400)
 

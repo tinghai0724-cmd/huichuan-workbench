@@ -400,6 +400,8 @@ def convert_ui_to_api(ui, object_info):
                 opts = spec[1] if len(spec) > 1 and isinstance(spec[1], dict) else {}
                 if opts.get("socketless"):
                     continue
+                if opts.get("forceInput"):     # 只能连线、没有控件格子，别占 widgets_values 的位置
+                    continue
                 if is_widget_spec(spec):
                     if idx < len(wv):
                         inputs[name] = wv[idx]

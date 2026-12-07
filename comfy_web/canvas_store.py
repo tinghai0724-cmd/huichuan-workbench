@@ -13,6 +13,8 @@ import os
 import threading
 import time
 
+CANVAS_DEFAULT_ASPECT = "16:9 (Widescreen)"
+
 LAYERS = [
     {"id": "L0", "name": "资产", "en": "ASSET", "budget": [8, 12],
      "constraint": "产品图只认多视角，风格图只给光影，两者绝不混用",
@@ -227,28 +229,121 @@ class CanvasStore:
         self.path = path
         self.lock = threading.Lock()
         self.data = None
+        self.root = None
         os.makedirs(os.path.dirname(path), exist_ok=True)
         self.load()
+
+    # ---------- 多画布 ----------
+    def _wrap(self, canvas):
+        return {"version": 2, "active": canvas["id"], "canvases": [canvas]}
 
     def load(self):
         if os.path.exists(self.path):
             try:
                 with open(self.path, "r", encoding="utf-8") as f:
                     data = json.load(f)
+                if isinstance(data, dict) and data.get("canvases"):
+                    self.root = data
+                    self._bind()
+                    return
                 if isinstance(data, dict) and data.get("nodes"):
-                    self.data = data
+                    # 老的单画布文件：包成第一个画布
+                    cid = data.get("id") or "c_main"
+                    data["id"] = cid
+                    data.setdefault("name", (data.get("meta") or {}).get("name") or "主画布")
+                    self.root = self._wrap(data)
+                    self._bind()
+                    self.save()
                     return
             except Exception:                    # noqa: BLE001
                 pass
-        self.data = default_graph()
+        canvas = default_graph()
+        canvas["id"] = "c_main"
+        canvas["name"] = canvas["meta"]["name"]
+        canvas["imported"] = []
+        self.root = self._wrap(canvas)
+        self._bind()
         self.save()
+
+    def _bind(self):
+        cid = self.root.get("active")
+        c = next((x for x in self.root["canvases"] if x.get("id") == cid), None)
+        if c is None:
+            c = self.root["canvases"][0]
+            self.root["active"] = c["id"]
+        c.setdefault("layers", LAYERS)
+        c.setdefault("imported", [])
+        c.setdefault("meta", {"name": c.get("name") or "画布", "tag": "测试版",
+                              "aspect": "16:9 (Widescreen)", "megapixels": 0.4,
+                              "note": "", "updated": time.time()})
+        self.data = c
+
+    def list_canvases(self):
+        out = []
+        for c in self.root["canvases"]:
+            out.append({"id": c["id"], "name": c.get("name") or c["id"],
+                        "nodes": len(c.get("nodes") or []),
+                        "imported": len(c.get("imported") or []),
+                        "active": c["id"] == self.root.get("active")})
+        return out
+
+    def active_id(self):
+        return self.root.get("active")
+
+    def new_canvas(self, name=None):
+        cid = "c%d" % int(time.time() * 1000 % 1e9)
+        canvas = {"id": cid, "name": (name or "新画布").strip() or "新画布",
+                  "layers": LAYERS, "imported": [],
+                  "meta": {"name": name or "新画布", "tag": "自定义", "aspect": CANVAS_DEFAULT_ASPECT,
+                           "megapixels": 0.4, "note": "空白画布：加工作流或自己搭节点",
+                           "updated": time.time()},
+                  "nodes": [], "links": []}
+        with self.lock:
+            self.root["canvases"].append(canvas)
+            self.root["active"] = cid
+        self._bind()
+        self.save()
+        return canvas
+
+    def switch(self, cid):
+        if not any(c["id"] == cid for c in self.root["canvases"]):
+            return None
+        with self.lock:
+            self.root["active"] = cid
+        self._bind()
+        self.save()
+        return self.data
+
+    def rename(self, cid, name):
+        for c in self.root["canvases"]:
+            if c["id"] == cid:
+                c["name"] = name
+                c.setdefault("meta", {})["name"] = name
+                self.save()
+                return c
+        return None
+
+    def delete(self, cid):
+        if len(self.root["canvases"]) <= 1:
+            return False
+        keep = [c for c in self.root["canvases"] if c["id"] != cid]
+        if len(keep) == len(self.root["canvases"]):
+            return False
+        self.root["canvases"] = keep
+        if self.root.get("active") == cid:
+            self.root["active"] = keep[0]["id"]
+        self._bind()
+        self.save()
+        return True
 
     def save(self):
         tmp = self.path + ".tmp"
         with self.lock:
             self.data["meta"]["updated"] = time.time()
+            if not self.root:
+                return
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, ensure_ascii=False, indent=1)
+                json.dump(self.root, f, ensure_ascii=False, indent=1)
             os.replace(tmp, self.path)
 
     def get(self):
@@ -258,7 +353,18 @@ class CanvasStore:
         return next((n for n in self.data["nodes"] if n["id"] == nid), None)
 
     def reset(self):
-        self.data = default_graph()
+        cid = self.data.get("id")
+        name = self.data.get("name")
+        canvas = default_graph()
+        canvas["id"] = cid
+        canvas["name"] = name
+        canvas["imported"] = []
+        idx = next((i for i, c in enumerate(self.root["canvases"]) if c["id"] == cid), None)
+        if idx is None:
+            self.root["canvases"].append(canvas)
+        else:
+            self.root["canvases"][idx] = canvas
+        self._bind()
         self.save()
         return self.data
 
@@ -272,3 +378,16 @@ class CanvasStore:
             n[k] = v
         self.save()
         return n
+
+    def add_nodes(self, nodes, links=None):
+        self.data["nodes"].extend(nodes)
+        if links:
+            self.data["links"].extend(links)
+        self.save()
+        return nodes
+
+    def remove_node(self, nid):
+        self.data["nodes"] = [n for n in self.data["nodes"] if n["id"] != nid]
+        self.data["links"] = [l for l in self.data["links"]
+                              if l.get("from") != nid and l.get("to") != nid]
+        self.save()

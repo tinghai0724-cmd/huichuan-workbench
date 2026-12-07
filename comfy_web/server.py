@@ -2287,10 +2287,50 @@ def embed_patch(text, kind, html=True):
 
 
 # ============================ 画布（测试版） ============================
-CANVAS_IMAGE_WF = DEFAULTS.get("canvas_image_workflow") or "Minimax-H3-image-尘星.json"
-CANVAS_VIDEO_WF = DEFAULTS.get("canvas_video_workflow") or "minimax h3 图生视频.json"
+CANVAS_IMAGE_WF = DEFAULTS.get("canvas_image_workflow") or "画布-L2定帧-16x9-0.4MP.json"
+CANVAS_VIDEO_WF = DEFAULTS.get("canvas_video_workflow") or "画布-L3视频-16x9-0.4MP-5s.json"
 CANVAS_ASPECT = "16:9 (Widescreen)"
 CANVAS_MP = 0.4
+CANVAS_DURATION = 5
+CANVAS_SAVE_CLASS = ("SaveImage", "SaveVideo", "VHS_VideoCombine")
+
+
+def _canvas_wf_meta():
+    """画布每层对应的工作流：文件、可改的节点号、参考图位数，前端抽屉里直接展示。"""
+    out = {}
+    for kind, wf in (("image", CANVAS_IMAGE_WF), ("video", CANVAS_VIDEO_WF)):
+        caps = {}
+        try:
+            caps = REG.caps_of(wf) or {}
+        except Exception:                        # noqa: BLE001
+            caps = {}
+        api = {}
+        try:
+            api = REG.base_prompt(wf) or {}
+        except Exception:                        # noqa: BLE001
+            api = {}
+        save_node = next((nid for nid, n in api.items()
+                          if n.get("class_type") in CANVAS_SAVE_CLASS), None)
+        imgs = caps.get("images") or []
+        out[kind] = {
+            "file": wf,
+            "ok": bool(caps.get("ok")),
+            "kind": caps.get("kind") or "",
+            "nodes": {
+                "prompt": (caps.get("prompt") or [None])[0],
+                "ref": imgs[0][0] if imgs else None,
+                "size": caps.get("size_node"),
+                "sampler": caps.get("sampler"),
+                "duration": (caps.get("duration") or {}).get("node"),
+                "save": save_node,
+            },
+            "ref_slots": len(imgs),
+            "capacity": caps.get("image_capacity") or len(imgs),
+            "aspect": CANVAS_ASPECT,
+            "megapixels": CANVAS_MP,
+            "duration_sec": CANVAS_DURATION if kind == "video" else None,
+        }
+    return out
 
 
 def _canvas_node(nid):
@@ -2401,7 +2441,9 @@ def _canvas_public():
     return {"ok": True, "meta": data["meta"], "layers": layers,
             "nodes": nodes, "links": data["links"],
             "workflows": {"image": CANVAS_IMAGE_WF, "video": CANVAS_VIDEO_WF},
-            "params": {"aspect": CANVAS_ASPECT, "megapixels": CANVAS_MP}}
+            "wf_map": _canvas_wf_meta(),
+            "params": {"aspect": CANVAS_ASPECT, "megapixels": CANVAS_MP,
+                       "duration": CANVAS_DURATION}}
 
 
 def canvas_run(nid):
@@ -2428,7 +2470,7 @@ def canvas_run(nid):
     pid = submit_one(
         workflow=wf, text=prompt, images=imgs, aspect=CANVAS_ASPECT, megapixels=CANVAS_MP,
         width=None, height=None, seed=None, lora=None, prefix="canvas_" + nid,
-        origin="canvas", duration=5 if kind == "video" else None,
+        origin="canvas", duration=CANVAS_DURATION if kind == "video" else None,
     )
     n["status"] = "queued"
     n["run"] = {"pid": pid, "workflow": wf, "images": imgs, "at": time.time()}

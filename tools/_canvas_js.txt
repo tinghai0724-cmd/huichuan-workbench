@@ -1,0 +1,350 @@
+/* ==================== 画布（测试版）：生成页里的子视图 ==================== */
+const CV_KIND={asset:'资产',script:'脚本',keyframe:'定帧',video:'视频',edit:'剪辑',audio:'配乐'};
+const CV_ST={idle:'待生成',queued:'排队中',running:'生成中',done:'已完成',error:'失败'};
+let CV={data:null,scale:.62,x:0,y:0,sel:null,drag:null,timer:null,saveT:null,tab:'gen'};
+const cvEsc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function cvToast(m,err){ try{ toast(m,!err); }catch(e){ console.log('[canvas]',m); } }
+
+/* ---------- 生成页里的两个子视图 ---------- */
+function genTab(t){
+  CV.tab=t||'gen';
+  const on=CV.tab==='canvas';
+  const box=$('genCanvas'); if(!box) return;
+  box.classList.toggle('show',on);
+  const th=$('genThread'), cp=document.querySelector('#genView .gen-compose');
+  if(th) th.style.display=on?'none':'';
+  if(cp) cp.style.display=on?'none':'';
+  document.querySelectorAll('#genTabSw .ms').forEach(b=>b.classList.toggle('on',b.dataset.t===CV.tab));
+  if(on){
+    if(!CV.data) cvLoad(); else { cvRender(); cvFit(); cvStartPoll(); }
+  }
+}
+function openCanvas(){ openGenSplit(); genTab('canvas'); setNav('navGen'); }
+
+async function cvLoad(){
+  try{
+    const r=await fetch('/api/canvas'); const j=await r.json();
+    if(!j.ok) throw new Error(j.error||'未知错误');
+    CV.data=j;
+    const p=j.params||{}, wf=j.wf_map||{};
+    const im=wf.image||{}, vd=wf.video||{};
+    if($('cvMeta')) $('cvMeta').textContent=(p.aspect||'16:9').replace(/ \(.*\)/,'')+' · '+(p.megapixels||0.4)+'MP'
+      +(vd.duration_sec?' · '+vd.duration_sec+'s':'');
+    cvRender(); cvFit(); cvStartPoll();
+    if(!im.ok||!vd.ok) cvToast('工作流未就绪：'+(im.file||'')+' / '+(vd.file||''),true);
+  }catch(e){ cvToast('画布加载失败：'+e.message,true); }
+}
+
+/* ---------- 渲染 ---------- */
+function cvRender(){
+  const d=CV.data; if(!d) return;
+  // 顶部预算条
+  const bar=d.layers.map(L=>{
+    const st=L.state==='high'?'high':(L.state==='low'?'low':'ok');
+    const txt=L.state==='high'?'超预算':(L.state==='low'?'偏少':'达标');
+    return `<span class="cv-layer" title="${cvEsc(L.constraint)}"><b>${L.id}</b><u>${cvEsc(L.name)}</u>
+      <span>${L.used}/${L.budget[0]}–${L.budget[1]}</span><i class="st ${st}">${txt}</i></span>`;
+  }).join('');
+  if($('cvLayers')) $('cvLayers').innerHTML=bar;
+
+  // 画布上的层标签
+  const tabs=d.layers.map(L=>{
+    const ns=d.nodes.filter(n=>n.layer===L.id);
+    if(!ns.length) return '';
+    const minX=Math.min(...ns.map(n=>n.x)), minY=Math.min(...ns.map(n=>n.y));
+    return `<div class="cv-layer-tab" style="left:${minX}px;top:${minY-32}px">${L.id} · ${cvEsc(L.name)}</div>`;
+  }).join('');
+  if($('cvLayerTabs')) $('cvLayerTabs').innerHTML=tabs;
+
+  // 节点
+  $('cvNodes').innerHTML=d.nodes.map(n=>{
+    let thumb='';
+    const f=(n.files||[]).find(x=>/\.(png|jpe?g|webp)$/i.test(x.filename||''));
+    if(f) thumb=`<img src="${imgUrl(f,true)}" alt="" loading="lazy" decoding="async">`;
+    else if((n.files||[]).length) thumb=`<div class="cv-ph">🎬 ${cvEsc((n.files[0].filename||'').slice(0,20))}</div>`;
+    else if(n.kind==='edit') thumb=`<div class="cv-ph">时间线占位<br>${cvEsc(n.sub||'')}</div>`;
+    else if(n.kind==='audio') thumb=`<div class="cv-ph">音轨占位<br>${cvEsc(n.sub||'')}</div>`;
+    else if(n.kind==='script') thumb=`<div class="cv-ph">${cvEsc(n.sub||'')}</div>`;
+    else thumb=`<div class="cv-ph">${(n.imgs&&n.imgs.length)?'参考图 ×'+n.imgs.length:'未生成'}</div>`;
+    const canRun=n.kind!=='asset'&&n.kind!=='script';
+    return `<div class="cv-node${CV.sel===n.id?' sel':''}" data-id="${n.id}"
+        style="left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px">
+      <div class="cv-nhead">
+        <span class="cv-ntitle" title="${cvEsc(n.title)}">${cvEsc(n.title)}</span>
+        ${n.badge?`<span style="font-size:9.5px;color:var(--dim)">${cvEsc(n.badge)}</span>`:''}
+      </div>
+      <div class="cv-thumb">${thumb}${n.simulated?'<span class="cv-badge">模拟</span>':''}</div>
+      <div class="cv-nfoot">
+        <i class="cv-st ${n.status||'idle'}"></i>
+        <span>${CV_ST[n.status||'idle']||n.status}</span>
+        ${n.kind==='video'?'<span style="color:var(--dim)">5s</span>':''}
+        ${canRun?`<button class="cv-run" data-run="${n.id}">${n.kind==='edit'||n.kind==='audio'?'预览':'生成'}</button>`:''}
+      </div>
+    </div>`;
+  }).join('');
+
+  // 连线
+  const by={}; d.nodes.forEach(n=>by[n.id]=n);
+  $('cvLinks').innerHTML=d.links.map(l=>{
+    const a=by[l.from], b=by[l.to]; if(!a||!b) return '';
+    const x1=a.x+a.w, y1=a.y+a.h/2, x2=b.x, y2=b.y+b.h/2;
+    const dx=Math.max(50,Math.abs(x2-x1)*0.45);
+    const flow=(a.status==='running'||b.status==='running')?' flow':'';
+    return `<path class="${flow.trim()}" d="M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}"/>`;
+  }).join('');
+}
+
+/* ---------- 视图变换 ---------- */
+function cvApply(){
+  $('cvWorld').style.transform=`translate(${CV.x}px,${CV.y}px) scale(${CV.scale})`;
+  if($('cvZoom')) $('cvZoom').textContent=Math.round(CV.scale*100)+'%';
+}
+function cvFit(){
+  const d=CV.data; if(!d||!d.nodes.length) return;
+  const st=$('cvStage').getBoundingClientRect();
+  if(!st.width) return;
+  const x0=Math.min(...d.nodes.map(n=>n.x))-70, y0=Math.min(...d.nodes.map(n=>n.y))-70;
+  const x1=Math.max(...d.nodes.map(n=>n.x+n.w))+40, y1=Math.max(...d.nodes.map(n=>n.y+n.h))+40;
+  const s=Math.min((st.width-36)/(x1-x0),(st.height-36)/(y1-y0),1.05);
+  CV.scale=Math.max(.15,s);
+  CV.x=(st.width-(x1-x0)*CV.scale)/2-x0*CV.scale;
+  CV.y=(st.height-(y1-y0)*CV.scale)/2-y0*CV.scale;
+  cvApply();
+}
+function cvZoomBy(dir){
+  const st=$('cvStage').getBoundingClientRect();
+  const mx=st.width/2, my=st.height/2;
+  const wx=(mx-CV.x)/CV.scale, wy=(my-CV.y)/CV.scale;
+  CV.scale=Math.min(1.6,Math.max(.15,CV.scale*(dir>0?1.18:1/1.18)));
+  CV.x=mx-wx*CV.scale; CV.y=my-wy*CV.scale;
+  cvApply();
+}
+
+/* ---------- 交互 ---------- */
+function cvEvtBind(){
+  const stage=$('cvStage');
+  stage.addEventListener('mousedown',e=>{
+    if(e.button!==0) return;
+    const nd=e.target.closest('.cv-node');
+    const rect=stage.getBoundingClientRect();
+    const wx=(e.clientX-rect.left-CV.x)/CV.scale, wy=(e.clientY-rect.top-CV.y)/CV.scale;
+    if(nd && !e.target.closest('.cv-run')){
+      const n=CV.data.nodes.find(x=>x.id===nd.dataset.id);
+      CV.drag={type:'node',id:n.id,dx:wx-n.x,dy:wy-n.y,el:nd};
+      nd.classList.add('dragging');
+      cvSelect(n.id);
+      e.preventDefault();
+    }else if(!nd){
+      CV.drag={type:'pan',sx:e.clientX,sy:e.clientY,ox:CV.x,oy:CV.y};
+      stage.classList.add('panning');
+      cvSelect(null);
+    }
+  });
+  window.addEventListener('mousemove',e=>{
+    if(!CV.drag) return;
+    const stage=$('cvStage'), rect=stage.getBoundingClientRect();
+    if(CV.drag.type==='pan'){
+      CV.x=CV.drag.ox+(e.clientX-CV.drag.sx);
+      CV.y=CV.drag.oy+(e.clientY-CV.drag.sy);
+      cvApply();
+    }else{
+      const wx=(e.clientX-rect.left-CV.x)/CV.scale, wy=(e.clientY-rect.top-CV.y)/CV.scale;
+      const n=CV.data.nodes.find(x=>x.id===CV.drag.id);
+      n.x=Math.round(wx-CV.drag.dx); n.y=Math.round(wy-CV.drag.dy);
+      CV.drag.el.style.left=n.x+'px'; CV.drag.el.style.top=n.y+'px';
+    }
+  });
+  window.addEventListener('mouseup',()=>{
+    if(!CV.drag) return;
+    const d=CV.drag; CV.drag=null;
+    $('cvStage').classList.remove('panning');
+    if(d.el) d.el.classList.remove('dragging');
+    if(d.type==='node'){ cvRender(); cvSavePos(); }
+  });
+  stage.addEventListener('wheel',e=>{
+    if(!$('genCanvas').classList.contains('show')) return;
+    e.preventDefault();
+    const rect=stage.getBoundingClientRect();
+    const mx=e.clientX-rect.left, my=e.clientY-rect.top;
+    const wx=(mx-CV.x)/CV.scale, wy=(my-CV.y)/CV.scale;
+    const f=Math.exp(-e.deltaY*0.0014);
+    CV.scale=Math.min(1.6,Math.max(.15,CV.scale*f));
+    CV.x=mx-wx*CV.scale; CV.y=my-wy*CV.scale;
+    cvApply();
+  },{passive:false});
+
+  $('cvNodes').addEventListener('click',e=>{
+    const run=e.target.closest('.cv-run');
+    if(run){ e.stopPropagation(); cvRun(run.dataset.run,run); return; }
+    const nd=e.target.closest('.cv-node');
+    if(nd) cvSelect(nd.dataset.id);
+  });
+  window.addEventListener('keydown',e=>{
+    const box=$('genCanvas');
+    if(!box||!box.classList.contains('show')) return;
+    if(e.key==='Escape'){ cvCloseDrawer(); cvSelect(null); }
+    if(e.key==='f'||e.key==='F'){ if(document.activeElement.tagName!=='TEXTAREA') cvFit(); }
+  });
+  window.addEventListener('resize',()=>{ if($('genCanvas').classList.contains('show')) cvFit(); });
+}
+
+function cvSavePos(){
+  clearTimeout(CV.saveT);
+  CV.saveT=setTimeout(()=>{
+    const nodes=(CV.data.nodes||[]).map(n=>({id:n.id,x:n.x,y:n.y}));
+    fetch('/api/canvas/save',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({nodes})}).catch(()=>{});
+  },600);
+}
+
+/* ---------- 选中 & 详情 ---------- */
+function cvSelect(id){
+  CV.sel=id;
+  document.querySelectorAll('#cvNodes .cv-node').forEach(el=>el.classList.toggle('sel',el.dataset.id===id));
+  if(!id){ cvCloseDrawer(); return; }
+  cvDrawer();
+}
+function cvCloseDrawer(){ $('cvDrawer').classList.remove('show'); }
+function cvCur(){ return (CV.data&&CV.data.nodes||[]).find(n=>n.id===CV.sel); }
+
+function cvDrawer(){
+  const n=cvCur(); if(!n) return;
+  const d=CV.data, L=d.layers.find(x=>x.id===n.layer)||{};
+  $('cvDTitle').textContent=n.title;
+  const imgs=(n.imgs||[]);
+  const refs=Array.from({length:4},(_,i)=>{
+    const name=imgs[i];
+    return name?`<div class="cv-ref filled" title="${cvEsc(name)}" onclick="cvDropRef(${i})"><span style="font-size:9px;color:var(--dim);padding:2px;text-align:center;word-break:break-all">${cvEsc(String(name).slice(-10))}</span></div>`
+               :`<div class="cv-ref" onclick="cvPickRef()" title="上传参考图">＋</div>`;
+  }).join('');
+  const budget=`${L.id||''} ${L.name||''} 预算 ${(L.budget||[0,0])[0]}–${(L.budget||[0,0])[1]} · 现用 ${L.used||0}`;
+  let body=`
+    <div>
+      <div class="cv-sec">节点信息</div>
+      <div class="cv-kv"><span>层级</span><b>${cvEsc((L.id||'')+' '+(L.name||''))}</b></div>
+      <div class="cv-kv"><span>类型</span><b>${CV_KIND[n.kind]||n.kind}</b></div>
+      <div class="cv-kv"><span>状态</span><b>${CV_ST[n.status||'idle']||n.status}</b></div>
+      <div class="cv-kv"><span>预算</span><b style="font-weight:500">${budget}</b></div>
+      ${n.sub?`<div class="cv-kv"><span>说明</span><b style="font-weight:500">${cvEsc(n.sub)}</b></div>`:''}
+    </div>`;
+
+  // 对应工作流（与 ComfyUI 上同名文件一一对应）
+  const wfAll=CV.data.wf_map||{};
+  const wf=wfAll[n.kind==='video'?'video':(n.kind==='keyframe'?'image':null)];
+  if(wf){
+    const k=wf.nodes||{};
+    body+=`<div><div class="cv-sec">对应工作流</div>
+      <div class="cv-wf"><b>${cvEsc(wf.file)}</b><br>
+      提示词 #${k.prompt||'—'} · 参考图 #${k.ref||'—'} · 尺寸 #${k.size||'—'}${k.duration?' · 时长 #'+k.duration:''} · 采样 #${k.sampler||'—'} · 输出 #${k.save||'—'}<br>
+      规格 ${(wf.aspect||'').replace(/ \(.*\)/,'')} / ${wf.megapixels}MP${wf.duration_sec?' / '+wf.duration_sec+'s':''}，ComfyUI 里同名文件可直接打开跑。</div></div>`;
+  }
+
+  if(n.kind!=='asset'&&n.kind!=='script'){
+    body+=`<div><div class="cv-sec">提示词</div>
+      <textarea id="cvPrompt" placeholder="这个节点的提示词">${cvEsc(n.prompt||'')}</textarea></div>`;
+  }
+  if(n.kind==='keyframe'||n.kind==='video'||n.kind==='asset'){
+    const inh=(CV.data.nodes||[]).filter(x=>x.layer==='L0'&&(x.imgs||[]).length)
+      .flatMap(x=>(x.imgs||[])).slice(0,4);
+    body+=`<div><div class="cv-sec">参考图（ComfyUI input）</div><div class="cv-refs">${refs}</div>
+      <div style="font-size:10px;color:var(--dim);margin-top:5px">定帧首位参考固定为产品多视角图；视频首参取上游定帧成品。</div>
+      <div style="font-size:10px;color:var(--muted);margin-top:3px">继承 L0：${inh.length?cvEsc(inh.map(x=>String(x).slice(0,16)).join('、')):'未挂产品图'}</div></div>`;
+  }
+  if(n.kind==='edit'||n.kind==='audio'){
+    body+=`<div class="cv-sim">这一层在 ComfyUI 侧没有对应节点：点击运行只做本地时间线占位，不会真的出片或出声。${n.kind==='audio'?'配乐结构：BPM 110–115，2.3s 冲击点对齐第一个剪辑点。':''}</div>`;
+  }
+  if(n.error) body+=`<div class="cv-note">${cvEsc(n.error)}</div>`;
+  if(n.files&&n.files.length){
+    body+=`<div><div class="cv-sec">产出</div><div style="font-size:11px;color:var(--muted);line-height:1.7">${n.files.map(f=>cvEsc(f.filename)).join('<br>')}</div></div>`;
+  }
+  $('cvDBody').innerHTML=body;
+  $('cvDFoot').innerHTML=`<button class="cv-btn" onclick="cvCloseDrawer()">关闭</button>
+    <button class="cv-btn primary" id="cvRunBtn" onclick="cvRun('${n.id}')" ${(n.kind==='asset'||n.kind==='script')?'disabled':''}>
+      ${n.kind==='edit'||n.kind==='audio'?'模拟运行':'运行节点'}</button>`;
+  const ta=$('cvPrompt');
+  if(ta) ta.addEventListener('blur',()=>cvPatch(n.id,{prompt:ta.value}));
+  $('cvDrawer').classList.add('show');
+}
+
+function cvPatch(id,fields){
+  const n=cvCur(); if(n) Object.assign(n,fields);
+  fetch('/api/canvas/node',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(Object.assign({id},fields))}).catch(()=>{});
+}
+
+function cvPickRef(){
+  const n=cvCur(); if(!n) return;
+  const inp=document.createElement('input'); inp.type='file'; inp.accept='image/*';
+  inp.onchange=async()=>{
+    const f=inp.files&&inp.files[0]; if(!f) return;
+    try{
+      cvToast('上传中…');
+      const fd=new FormData(); fd.append('image',f); fd.append('type','input'); fd.append('overwrite','true');
+      const r=await fetch('/api/upload',{method:'POST',body:fd});
+      const j=await r.json();
+      if(!j.name) throw new Error(j.error||'上传失败');
+      const imgs=(n.imgs||[]).slice(); imgs.push(j.name);
+      n.imgs=imgs; cvPatch(n.id,{imgs}); cvDrawer(); cvRender();
+      cvToast('参考图已加入');
+    }catch(e){ cvToast('上传失败：'+e.message,true); }
+  };
+  inp.click();
+}
+function cvDropRef(i){
+  const n=cvCur(); if(!n) return;
+  const imgs=(n.imgs||[]).slice(); imgs.splice(i,1);
+  n.imgs=imgs; cvPatch(n.id,{imgs}); cvDrawer(); cvRender();
+}
+
+async function cvRun(id,btn){
+  const n=(CV.data.nodes||[]).find(x=>x.id===id); if(!n) return;
+  if(btn){ btn.disabled=true; btn.textContent='提交中…'; }
+  try{
+    const r=await fetch('/api/canvas/run',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id})});
+    const j=await r.json();
+    if(!j.ok) throw new Error(j.error||'提交失败');
+    Object.assign(n,j.node||{});
+    cvRender(); if(CV.sel===id) cvDrawer();
+    cvToast(j.simulated?'已做时间线占位（未调用 ComfyUI）':('已提交：'+j.workflow));
+    if(!j.simulated) cvStartPoll();
+  }catch(e){
+    cvToast('运行失败：'+e.message,true);
+    if(btn){ btn.disabled=false; btn.textContent='运行节点'; }
+  }
+}
+
+/* ---------- 轮询 ---------- */
+function cvStartPoll(){
+  if(CV.timer) return;
+  CV.timer=setInterval(async()=>{
+    if(!$('genCanvas').classList.contains('show')) return;
+    const busy=(CV.data.nodes||[]).some(n=>n.status==='queued'||n.status==='running');
+    if(!busy){ clearInterval(CV.timer); CV.timer=null; return; }
+    if(CV.drag) return;
+    try{
+      const r=await fetch('/api/canvas'); const j=await r.json();
+      if(!j.ok) return;
+      const prev={}; (CV.data.nodes||[]).forEach(n=>prev[n.id]=n.status);
+      CV.data=j;
+      const changed=j.nodes.some(n=>prev[n.id]&&prev[n.id]!==n.status);
+      if(changed){
+        cvRender();
+        if(CV.sel) cvDrawer();
+        const fin=j.nodes.find(n=>prev[n.id]&&prev[n.id]!==n.status&&n.status==='done');
+        if(fin) cvToast('「'+fin.title+'」生成完成');
+        const bad=j.nodes.find(n=>prev[n.id]&&prev[n.id]!==n.status&&n.status==='error');
+        if(bad) cvToast('「'+bad.title+'」失败：'+((bad.error||'').slice(0,60)),true);
+      }
+    }catch(e){}
+  },2500);
+}
+
+/* ---------- 其它入口 ---------- */
+async function cvReset(){
+  if(!confirm('重置画布会丢弃当前节点位置、提示词与参考图，回到六层模板，继续？')) return;
+  await fetch('/api/canvas/reset',{method:'POST'});
+  CV.sel=null; cvCloseDrawer(); await cvLoad(); cvToast('已重置为六层模板');
+}
+
+cvEvtBind();

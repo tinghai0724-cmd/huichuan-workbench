@@ -1307,159 +1307,122 @@
     .pp-foot{padding:8px 14px}
   }
 
-  /* ==================== 画布（测试版） ==================== */
-  #canvasView{position:fixed;inset:0;z-index:80;display:none;background:#f6f6f8;color:#1b1b20;
-    font-size:12px;-webkit-font-smoothing:antialiased}
-  #canvasView.show{display:flex}
-  .cv-side{width:54px;flex:none;background:#fff;border-right:1px solid #ededf2;display:flex;
-    flex-direction:column;align-items:center;gap:3px;padding:10px 0 8px;z-index:8}
-  .cv-logo{width:30px;height:30px;border-radius:9px;background:#15151a;color:#fff;display:grid;
-    place-items:center;font-size:12px;font-weight:700;letter-spacing:.5px;margin-bottom:10px;flex:none}
-  .cv-tool{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;color:#71717d;
-    cursor:pointer;position:relative;transition:.16s}
-  .cv-tool:hover{background:#f3f3f6;color:#15151a}
-  .cv-tool.on{background:#eef3ff;color:#023a91}
-  .cv-tool svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.6}
-  .cv-tool em{position:absolute;left:44px;top:50%;transform:translateY(-50%) scale(.96);
-    background:#15151a;color:#fff;font-size:10.5px;font-style:normal;padding:4px 8px;border-radius:6px;
-    white-space:nowrap;opacity:0;pointer-events:none;transition:.14s;z-index:20}
-  .cv-tool:hover em{opacity:1;transform:translateY(-50%) scale(1)}
-  .cv-side .sp{flex:1}
+/* ==================== 画布（测试版，生成子功能） ==================== */
+  #genCanvas{flex:1;min-height:0;display:none;flex-direction:column;gap:9px;padding-top:2px}
+  #genCanvas.show{display:flex}
+  #genThread,#genCanvas{min-height:0}
 
-  .cv-main{flex:1;position:relative;overflow:hidden;min-width:0}
-  .cv-stage{position:absolute;inset:0;overflow:hidden;cursor:grab;
-    background-color:#f8f8f9;
-    background-image:radial-gradient(circle at 1px 1px,#dedee6 1px,transparent 0);
-    background-size:22px 22px}
+  .cv-bar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;flex:none}
+  .cv-bar .btn{flex:none;padding:6px 11px;font-size:12px}
+  .cv-layers{display:flex;gap:6px;flex-wrap:nowrap;flex:1 1 100%;min-width:0;overflow-x:auto;
+    scrollbar-width:none;padding-bottom:1px}
+  .cv-layers::-webkit-scrollbar{display:none}
+  .cv-layer{display:flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line);
+    border-radius:9px;padding:5px 9px;font-size:11px;color:var(--muted);white-space:nowrap}
+  .cv-layer b{color:var(--text);font-weight:600;font-size:11.5px}
+  .cv-layer u{text-decoration:none;font-size:10px;color:var(--dim)}
+  .cv-layer .st{font-size:10px;font-weight:600}
+  .cv-layer .st.ok{color:#12804a}.cv-layer .st.low{color:#a5620a}.cv-layer .st.high{color:#b42318}
+  .cv-spec{font-size:11px;color:var(--accent);background:rgba(2,58,145,.07);border:1px solid rgba(2,58,145,.18);
+    border-radius:999px;padding:4px 10px;white-space:nowrap}
+  html[data-theme="light"] .cv-spec{color:#0b3f9e;background:#e8f0ff;border-color:#cfdcf7}
+
+  .cv-body{flex:1;min-height:0;display:flex;gap:9px;position:relative}
+  .cv-stage{position:relative;flex:1;min-width:0;border:1px solid var(--line);border-radius:14px;
+    overflow:hidden;cursor:grab;background-color:var(--panel);
+    background-image:radial-gradient(circle at 1px 1px,rgba(2,58,145,.16) 1px,transparent 0);
+    background-size:20px 20px}
+  html[data-theme="light"] .cv-stage{background-image:radial-gradient(circle at 1px 1px,rgba(47,107,216,.17) 1px,transparent 0)}
   .cv-stage.panning{cursor:grabbing}
   .cv-world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
   .cv-links{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
-  .cv-links path{fill:none;stroke:#cfcfd9;stroke-width:1.1;stroke-linecap:round}
-  .cv-links path.k-script{stroke:#c3cfe8}
-  .cv-links path.k-audio{stroke:#dcc9e8}
-  .cv-links path.flow{stroke:#7fa6ee;stroke-dasharray:5 6;animation:cvFlow 1.5s linear infinite}
+  .cv-links path{fill:none;stroke:rgba(2,58,145,.28);stroke-width:1.1;stroke-linecap:round}
+  html[data-theme="light"] .cv-links path{stroke:rgba(47,107,216,.34)}
+  .cv-links path.flow{stroke:#2f6bd8;stroke-dasharray:5 6;animation:cvFlow 1.5s linear infinite}
   @keyframes cvFlow{to{stroke-dashoffset:-22}}
 
-  .cv-layer{position:absolute;display:flex;align-items:center;gap:7px;padding:5px 11px;
-    background:rgba(255,255,255,.94);border:1px solid #eaeaef;border-radius:999px;
-    color:#6a6a76;white-space:nowrap;backdrop-filter:blur(8px);box-shadow:0 2px 6px rgba(20,20,40,.05)}
-  .cv-layer b{color:#15151a;font-size:11.5px;font-weight:600}
-  .cv-layer u{text-decoration:none;font-size:10px;color:#9a9aa6}
-  .cv-layer .st{font-size:10px;font-weight:600}
-  .cv-layer .st.ok{color:#12804a}.cv-layer .st.low{color:#a5620a}.cv-layer .st.high{color:#b42318}
+  .cv-layer-tab{position:absolute;display:flex;align-items:center;gap:6px;padding:3px 9px;border-radius:8px;
+    background:rgba(2,58,145,.08);border:1px solid rgba(2,58,145,.16);color:#2f6bd8;font-size:10.5px;
+    white-space:nowrap;pointer-events:none}
+  html[data-theme="light"] .cv-layer-tab{background:#e6eefc;border-color:#ccdaf6;color:#12447f}
 
-  .cv-node{position:absolute;background:#fff;border:1px solid #e9e9ef;border-radius:12px;
-    box-shadow:0 1px 2px rgba(20,20,40,.05);display:flex;flex-direction:column;overflow:hidden;
+  .cv-node{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:11px;
+    box-shadow:0 1px 2px rgba(9,20,40,.07);display:flex;flex-direction:column;overflow:hidden;
     cursor:grab;transition:box-shadow .18s,border-color .18s,transform .18s;user-select:none}
-  .cv-node:hover{box-shadow:0 10px 26px rgba(20,20,40,.13);border-color:#dcdce6;transform:translateY(-1px)}
-  .cv-node.sel{border-color:#023a91;box-shadow:0 0 0 3px rgba(2,58,145,.13),0 12px 28px rgba(2,58,145,.12)}
-  .cv-node.dragging{cursor:grabbing;box-shadow:0 18px 40px rgba(20,20,40,.2);transition:none}
-  .cv-nhead{display:flex;align-items:center;gap:5px;padding:8px 10px 5px;font-size:10.5px;color:#83838f;flex:none}
-  .cv-ntitle{font-weight:600;color:#1b1b20;font-size:11px;white-space:nowrap;overflow:hidden;
+  .cv-node:hover{box-shadow:0 10px 24px rgba(9,20,40,.14);border-color:rgba(2,58,145,.32)}
+  .cv-node.sel{border-color:var(--accent);box-shadow:0 0 0 3px rgba(2,58,145,.14),0 10px 24px rgba(2,58,145,.14)}
+  .cv-node.dragging{cursor:grabbing;box-shadow:0 18px 38px rgba(9,20,40,.22);transition:none}
+  .cv-nhead{display:flex;align-items:center;gap:5px;padding:7px 9px 4px;font-size:10.5px;color:var(--muted);flex:none}
+  .cv-ntitle{font-weight:600;color:var(--text);font-size:11px;white-space:nowrap;overflow:hidden;
     text-overflow:ellipsis;flex:1;min-width:0}
-  .cv-thumb{flex:1;min-height:0;margin:0 9px;border-radius:8px;background:#f6f6f9;
-    border:1px solid #f1f1f5;overflow:hidden;display:grid;place-items:center;position:relative}
+  .cv-thumb{flex:1;min-height:0;margin:0 8px;border-radius:7px;background:var(--panel-2);
+    border:1px solid var(--line);overflow:hidden;display:grid;place-items:center;position:relative}
   .cv-thumb img{width:100%;height:100%;object-fit:cover;display:block}
-  .cv-ph{font-size:10px;color:#a0a0ac;text-align:center;padding:8px;line-height:1.5}
-  .cv-badge{position:absolute;top:5px;left:5px;background:rgba(21,21,26,.72);color:#fff;
-    font-size:9px;padding:1px 6px;border-radius:999px;letter-spacing:.2px}
-  .cv-nfoot{display:flex;align-items:center;gap:6px;padding:6px 9px;font-size:10px;color:#8a8a96;flex:none}
-  .cv-st{width:6px;height:6px;border-radius:50%;background:#c9c9d3;flex:none}
+  .cv-ph{font-size:10px;color:var(--dim);text-align:center;padding:6px;line-height:1.5}
+  .cv-badge{position:absolute;top:4px;left:4px;background:rgba(2,58,145,.82);color:#fff;
+    font-size:9px;padding:1px 6px;border-radius:999px}
+  .cv-nfoot{display:flex;align-items:center;gap:5px;padding:5px 8px;font-size:10px;color:var(--muted);flex:none}
+  .cv-st{width:6px;height:6px;border-radius:50%;background:var(--dim);flex:none}
   .cv-st.queued{background:#e0a23a;animation:cvPulse 1.3s infinite}
-  .cv-st.running{background:#2f7de0;animation:cvPulse 1.3s infinite}
+  .cv-st.running{background:#2f6bd8;animation:cvPulse 1.3s infinite}
   .cv-st.done{background:#22a06b}.cv-st.error{background:#d9544d}
-  @keyframes cvPulse{0%,100%{box-shadow:0 0 0 0 rgba(224,162,58,.5)}50%{box-shadow:0 0 0 4px rgba(224,162,58,0)}}
-  .cv-run{margin-left:auto;border:1px solid #e4e4ea;background:#fff;border-radius:7px;padding:2px 8px;
-    font-size:10px;color:#33333d;cursor:pointer;font-family:inherit;transition:.14s}
-  .cv-run:hover{background:#eef3ff;border-color:#c2d3f2;color:#023a91}
+  @keyframes cvPulse{0%,100%{box-shadow:0 0 0 0 rgba(47,107,216,.45)}50%{box-shadow:0 0 0 4px rgba(47,107,216,0)}}
+  .cv-run{margin-left:auto;border:1px solid rgba(2,58,145,.28);background:rgba(2,58,145,.06);
+    border-radius:6px;padding:2px 7px;font-size:10px;color:var(--accent);cursor:pointer;font-family:inherit}
+  .cv-run:hover{background:rgba(2,58,145,.14)}
+  html[data-theme="light"] .cv-run{color:#0b3f9e}
+  .cv-run:disabled{opacity:.5;cursor:not-allowed}
 
-  .cv-top{position:absolute;left:0;right:0;top:0;height:54px;display:flex;align-items:center;gap:10px;
-    padding:0 14px;z-index:7;pointer-events:none}
-  .cv-tabs{display:flex;gap:4px;padding:4px;background:rgba(255,255,255,.93);border:1px solid #ebebf0;
-    border-radius:12px;backdrop-filter:blur(10px);box-shadow:0 6px 18px rgba(20,20,40,.06);pointer-events:auto;flex:none}
-  .cv-tab{padding:6px 13px;border-radius:9px;color:#6f6f7b;cursor:pointer;font-size:12.5px;transition:.15s;white-space:nowrap}
-  .cv-tab:hover{color:#15151a;background:#f4f4f7}
-  .cv-tab.on{background:#15151a;color:#fff}
-  .cv-meta{pointer-events:auto;font-size:11px;color:#8a8a96;display:flex;align-items:center;gap:8px;
-    white-space:nowrap;flex:none}
-  .cv-meta .tag{padding:2px 7px;border-radius:999px;background:#fff3e4;color:#9a5b09;border:1px solid #f4e2c9;font-size:10px}
-  .cv-pub{pointer-events:auto;margin-left:auto;display:flex;align-items:center;gap:6px;white-space:nowrap;
-    background:#15151a;color:#fff;border:none;border-radius:999px;padding:9px 17px;font-size:12.5px;
-    cursor:pointer;font-family:inherit;transition:.16s;box-shadow:0 6px 18px rgba(20,20,40,.16);flex:none}
-  .cv-pub:hover{background:#000;transform:translateY(-1px)}
+  .cv-dock{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:2px;padding:4px;
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 16px rgba(9,20,40,.10);z-index:6}
+  .cv-dbtn{width:26px;height:26px;border-radius:7px;border:none;background:none;color:var(--muted);
+    cursor:pointer;display:grid;place-items:center;font-size:14px;padding:0;font-family:inherit}
+  .cv-dbtn:hover{background:var(--panel-2);color:var(--text)}
+  .cv-zoom{min-width:42px;text-align:center;font-size:11px;color:var(--muted);cursor:pointer;
+    padding:0 3px;font-variant-numeric:tabular-nums}
 
-  .cv-chips{position:absolute;left:50%;top:62px;transform:translateX(-50%);display:flex;gap:4px;
-    padding:5px;background:rgba(255,255,255,.94);border:1px solid #ebebf0;border-radius:999px;
-    box-shadow:0 8px 22px rgba(20,20,40,.08);backdrop-filter:blur(10px);z-index:6;max-width:calc(100% - 40px);
-    overflow-x:auto;scrollbar-width:none}
-  .cv-chips::-webkit-scrollbar{display:none}
-  .cv-chip{padding:6px 12px;border-radius:999px;font-size:11.5px;color:#5f5f6b;cursor:pointer;
-    white-space:nowrap;transition:.14s}
-  .cv-chip:hover{background:#f2f4f9;color:#15151a}
-
-  .cv-dock{position:absolute;left:14px;bottom:14px;display:flex;align-items:center;gap:4px;padding:5px;
-    background:rgba(255,255,255,.95);border:1px solid #ebebf0;border-radius:12px;
-    box-shadow:0 8px 22px rgba(20,20,40,.08);z-index:7}
-  .cv-dbtn{width:30px;height:30px;border-radius:8px;border:none;background:none;color:#6a6a76;
-    cursor:pointer;display:grid;place-items:center;transition:.14s;padding:0}
-  .cv-dbtn:hover{background:#f2f2f5;color:#15151a}
-  .cv-dbtn.on{background:#eef3ff;color:#023a91}
-  .cv-dbtn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7}
-  .cv-zoom{min-width:46px;text-align:center;font-size:11.5px;color:#5f5f6b;cursor:pointer;
-    padding:0 4px;font-variant-numeric:tabular-nums}
-  .cv-sep{width:1px;height:18px;background:#ececf1;margin:0 2px}
-
-  .cv-mini{position:absolute;right:14px;bottom:14px;width:154px;height:98px;background:rgba(255,255,255,.95);
-    border:1px solid #ebebf0;border-radius:12px;box-shadow:0 8px 22px rgba(20,20,40,.08);
-    overflow:hidden;z-index:7;cursor:pointer}
-  .cv-mini i{position:absolute;background:#d9d9e3;border-radius:2px;display:block}
-  .cv-mini .vp{background:rgba(2,58,145,.1);border:1px solid #023a91;border-radius:3px}
-  .cv-agent{position:absolute;right:14px;bottom:124px;display:flex;align-items:center;gap:6px;
-    background:linear-gradient(135deg,#2a2a35,#15151a);color:#fff;border:none;border-radius:999px;
-    padding:9px 15px;font-size:12px;cursor:pointer;font-family:inherit;z-index:7;
-    box-shadow:0 10px 26px rgba(20,20,40,.24);transition:.16s}
-  .cv-agent:hover{transform:translateY(-1px);box-shadow:0 14px 30px rgba(20,20,40,.3)}
-
-  .cv-drawer{position:absolute;top:58px;right:12px;bottom:12px;width:326px;background:#fff;
-    border:1px solid #ececf2;border-radius:14px;box-shadow:0 18px 44px rgba(20,20,40,.14);
-    z-index:9;display:none;flex-direction:column;overflow:hidden}
+  .cv-drawer{border:1px solid var(--line);background:var(--panel);border-radius:14px;width:308px;flex:none;
+    display:none;flex-direction:column;overflow:hidden;box-shadow:0 14px 34px rgba(9,20,40,.12)}
   .cv-drawer.show{display:flex}
-  .cv-dhead{display:flex;align-items:center;gap:8px;padding:12px 13px 10px;border-bottom:1px solid #f2f2f6}
-  .cv-dhead b{font-size:13px;color:#15151a;font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .cv-x{border:none;background:#f4f4f7;width:24px;height:24px;border-radius:7px;cursor:pointer;color:#6a6a76;font-size:13px}
-  .cv-x:hover{background:#eaeaef;color:#15151a}
-  .cv-dbody{flex:1;overflow-y:auto;padding:12px 13px 16px;display:flex;flex-direction:column;gap:12px}
+  .cv-dhead{display:flex;align-items:center;gap:8px;padding:11px 12px 9px;border-bottom:1px solid var(--line)}
+  .cv-dhead b{font-size:12.5px;color:var(--text);font-weight:600;flex:1;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  .cv-x{border:none;background:var(--panel-2);width:22px;height:22px;border-radius:6px;cursor:pointer;
+    color:var(--muted);font-size:12px;font-family:inherit}
+  .cv-x:hover{color:var(--text)}
+  .cv-dbody{flex:1;overflow-y:auto;padding:11px 12px 14px;display:flex;flex-direction:column;gap:11px}
   .cv-dbody::-webkit-scrollbar{width:6px}
-  .cv-dbody::-webkit-scrollbar-thumb{background:#e2e2e9;border-radius:3px}
-  .cv-sec{font-size:10.5px;color:#9a9aa6;letter-spacing:.4px;text-transform:uppercase;margin-bottom:5px}
-  .cv-dbody textarea{width:100%;min-height:132px;resize:vertical;border:1px solid #e8e8ef;
-    border-radius:9px;padding:9px 10px;font-size:11.5px;line-height:1.6;color:#26262e;
-    font-family:inherit;outline:none;background:#fbfbfd}
-  .cv-dbody textarea:focus{border-color:#b9cdf0;background:#fff;box-shadow:0 0 0 3px rgba(2,58,145,.07)}
-  .cv-kv{display:flex;justify-content:space-between;font-size:11px;color:#6a6a76;padding:3px 0}
-  .cv-kv b{color:#26262e;font-weight:600}
-  .cv-refs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-  .cv-ref{aspect-ratio:1;border-radius:7px;background:#f6f6f9;border:1px dashed #dcdce6;
-    display:grid;place-items:center;font-size:10px;color:#a0a0ac;overflow:hidden;cursor:pointer}
+  .cv-dbody::-webkit-scrollbar-thumb{background:rgba(2,58,145,.2);border-radius:3px}
+  .cv-sec{font-size:10.5px;color:var(--dim);letter-spacing:.3px;margin-bottom:4px}
+  .cv-dbody textarea{width:100%;min-height:116px;resize:vertical;border:1px solid var(--line);
+    border-radius:8px;padding:8px 9px;font-size:11.5px;line-height:1.6;color:var(--text);
+    font-family:inherit;outline:none;background:var(--panel-2)}
+  .cv-dbody textarea:focus{border-color:rgba(2,58,145,.45);background:var(--panel)}
+  .cv-kv{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted);padding:2.5px 0}
+  .cv-kv b{color:var(--text);font-weight:600;text-align:right;max-width:180px}
+  .cv-refs{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+  .cv-ref{aspect-ratio:1;border-radius:6px;background:var(--panel-2);border:1px dashed rgba(2,58,145,.28);
+    display:grid;place-items:center;font-size:10px;color:var(--dim);overflow:hidden;cursor:pointer}
   .cv-ref img{width:100%;height:100%;object-fit:cover}
-  .cv-ref.filled{border-style:solid;border-color:#ececf2}
-  .cv-dfoot{display:flex;gap:7px;padding:10px 13px;border-top:1px solid #f2f2f6}
-  .cv-btn{flex:1;border:1px solid #e4e4ea;background:#fff;border-radius:9px;padding:8px 10px;
-    font-size:12px;color:#33333d;cursor:pointer;font-family:inherit;transition:.15s}
-  .cv-btn:hover{background:#f5f7fb;border-color:#cbd8ef}
-  .cv-btn.primary{background:#15151a;border-color:#15151a;color:#fff;font-weight:600}
-  .cv-btn.primary:hover{background:#000}
+  .cv-ref.filled{border-style:solid;border-color:var(--line)}
+  .cv-dfoot{display:flex;gap:6px;padding:9px 12px;border-top:1px solid var(--line)}
+  .cv-btn{flex:1;border:1px solid var(--line);background:var(--panel-2);border-radius:8px;padding:7px 9px;
+    font-size:12px;color:var(--text);cursor:pointer;font-family:inherit}
+  .cv-btn:hover{border-color:rgba(2,58,145,.35)}
+  .cv-btn.primary{background:linear-gradient(135deg,#023a91,#1f5cc0);border-color:transparent;color:#fff;font-weight:600}
+  .cv-btn.primary:hover{filter:brightness(1.08)}
   .cv-btn:disabled{opacity:.45;cursor:not-allowed}
-  .cv-note{font-size:10.5px;color:#9a5b09;background:#fff8ee;border:1px solid #f6e7cf;
-    border-radius:8px;padding:7px 9px;line-height:1.55}
-  .cv-sim{font-size:10.5px;color:#6a6a76;background:#f5f6fa;border:1px solid #e8e8ef;
-    border-radius:8px;padding:7px 9px;line-height:1.55}
+  .cv-note{font-size:10.5px;color:#a5620a;background:rgba(224,162,58,.1);border:1px solid rgba(224,162,58,.3);
+    border-radius:7px;padding:6px 8px;line-height:1.55}
+  .cv-sim{font-size:10.5px;color:var(--muted);background:var(--panel-2);border:1px solid var(--line);
+    border-radius:7px;padding:6px 8px;line-height:1.55}
+  .cv-wf{font-size:10.5px;color:var(--muted);background:rgba(2,58,145,.05);border:1px solid rgba(2,58,145,.18);
+    border-radius:7px;padding:6px 8px;line-height:1.6}
+  .cv-wf b{color:var(--accent);font-weight:600;word-break:break-all}
 
   @media (max-width:900px){
-    .cv-drawer{width:min(300px,84vw)}
-    .cv-chips{display:none}
-    .cv-meta{display:none}
-    .cv-pub{padding:8px 12px;font-size:12px}
+    .cv-drawer{position:absolute;right:0;top:0;bottom:0;width:min(290px,86vw);z-index:8}
+    .cv-spec{display:none}
   }
 </style>
 </head>
@@ -1508,7 +1471,7 @@
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
       <span>生成</span>
     </div>
-    <div class="nav-item" id="navCanvas" onclick="openCanvas()" title="画布（测试版）· L0 资产 → L5 配乐">
+    <div class="nav-item" id="navCanvas" onclick="openCanvas()" title="画布（测试版）· 生成页里的六层结构">
       <svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="6" rx="1.4"/><rect x="13" y="3" width="8" height="6" rx="1.4"/><rect x="8" y="15" width="8" height="6" rx="1.4"/><path d="M7 9v3h10V9M12 12v3"/></svg>
       <span>画布</span>
     </div>
@@ -1685,6 +1648,10 @@
   <div class="gen-wrap">
     <div class="gen-top">
       <button class="btn" onclick="backFromGen()">← 返回首页</button>
+      <div class="modesw" id="genTabSw">
+        <button type="button" class="ms on" data-t="gen" onclick="genTab('gen')">单图生成</button>
+        <button type="button" class="ms" data-t="canvas" onclick="genTab('canvas')">画布</button>
+      </div>
       <div class="grow"></div>
       <span class="cap" id="genCount">—</span>
     </div>
@@ -1731,81 +1698,39 @@
         <div class="qs-hint" id="gcSizeHint" style="display:none"></div>
       </div>
     </div>
+    <!-- 画布（测试版）：生成页里的子视图 · L0 资产 → L1 脚本 → L2 定帧 → L3 视频 → L4 剪辑 → L5 配乐 -->
+    <div id="genCanvas">
+      <div class="cv-bar">
+        <div class="cv-layers" id="cvLayers"></div>
+        <span class="cv-spec" id="cvMeta">16:9 · 0.4MP · 5s</span>
+        <button class="btn" onclick="cvFit()" title="适应窗口（F）">适应窗口</button>
+        <button class="btn" onclick="cvLoad()" title="重新拉取节点与工作流状态">刷新</button>
+        <button class="btn" onclick="cvReset()" title="回到六层模板">重置模板</button>
+      </div>
+      <div class="cv-body">
+        <div class="cv-stage" id="cvStage">
+          <div class="cv-world" id="cvWorld">
+            <svg class="cv-links" id="cvLinks"></svg>
+            <div id="cvLayerTabs"></div>
+            <div id="cvNodes"></div>
+          </div>
+          <div class="cv-dock">
+            <button class="cv-dbtn" onclick="cvZoomBy(-1)" title="缩小">−</button>
+            <span class="cv-zoom" id="cvZoom" onclick="cvFit()" title="点击适应窗口">100%</span>
+            <button class="cv-dbtn" onclick="cvZoomBy(1)" title="放大">＋</button>
+          </div>
+        </div>
+        <aside class="cv-drawer" id="cvDrawer">
+          <div class="cv-dhead"><b id="cvDTitle">节点</b><button class="cv-x" onclick="cvCloseDrawer()">✕</button></div>
+          <div class="cv-dbody" id="cvDBody"></div>
+          <div class="cv-dfoot" id="cvDFoot"></div>
+        </aside>
+      </div>
+    </div>
   </div>
 </section>
 
 <!-- 工作流控制页（内嵌原版 ComfyUI，后端 /comfy 反代已代填 Basic Auth） -->
-<!-- 画布（测试版）· L0 资产 → L1 脚本 → L2 定帧 → L3 视频 → L4 剪辑 → L5 配乐 -->
-<section id="canvasView">
-  <aside class="cv-side">
-    <div class="cv-logo">CV</div>
-    <div class="cv-tool on" id="cvToolNodes" onclick="cvRail('nodes')" title="节点列表">
-      <svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.4"/><rect x="14" y="4" width="6" height="6" rx="1.4"/><rect x="9" y="14" width="6" height="6" rx="1.4"/><path d="M7 10v4h10v-4M12 12v2"/></svg><em>节点列表</em>
-    </div>
-    <div class="cv-tool" onclick="cvRail('square')" title="素材广场">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/></svg><em>素材广场</em>
-    </div>
-    <div class="cv-tool" onclick="cvRail('lib')" title="资产库">
-      <svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9h17M8 4v16"/></svg><em>资产库</em>
-    </div>
-    <div class="cv-tool" onclick="cvRail('add')" title="添加节点">
-      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><em>添加节点</em>
-    </div>
-    <div class="cv-tool" onclick="cvRail('all')" title="全部功能">
-      <svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="1.8"/><circle cx="12" cy="6" r="1.8"/><circle cx="18" cy="6" r="1.8"/><circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/><circle cx="6" cy="18" r="1.8"/><circle cx="12" cy="18" r="1.8"/><circle cx="18" cy="18" r="1.8"/></svg><em>全部功能</em>
-    </div>
-    <div class="sp"></div>
-    <div class="cv-tool" onclick="cvRail('editor')" title="剪辑器">
-      <svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="M9 6v12M15 6v12M4 12h16"/></svg><em>剪辑器</em>
-    </div>
-    <div class="cv-tool" onclick="cvReset()" title="重置为模板">
-      <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 2.4 7.6"/><path d="M4 4v6h6"/></svg><em>重置模板</em>
-    </div>
-  </aside>
-  <div class="cv-main">
-    <div class="cv-top">
-      <div class="cv-tabs">
-        <div class="cv-tab on" data-tab="canvas" onclick="cvTab(this)">画布</div>
-        <div class="cv-tab" data-tab="assets" onclick="cvTab(this)">我的资产</div>
-        <div class="cv-tab" data-tab="team" onclick="cvTab(this)">团队空间</div>
-      </div>
-      <div class="cv-meta">
-        <span class="tag">测试版</span>
-        <span id="cvMeta">16:9 · 0.4MP</span>
-      </div>
-      <button class="cv-pub" onclick="cvPublish()">发布与分享 ↗</button>
-    </div>
-    <div class="cv-chips" id="cvChips"></div>
-    <div class="cv-stage" id="cvStage">
-      <div class="cv-world" id="cvWorld">
-        <svg class="cv-links" id="cvLinks"></svg>
-        <div id="cvLayers"></div>
-        <div id="cvNodes"></div>
-      </div>
-    </div>
-    <div class="cv-dock">
-      <button class="cv-dbtn on" id="cvModeSelect" onclick="cvMode('select')" title="选择 (V)">
-        <svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.6L10 19z"/></svg>
-      </button>
-      <button class="cv-dbtn" id="cvModeLink" onclick="cvMode('link')" title="连线 (L)">
-        <svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M8 7.6c4 2 4 6.8 8 8.8"/></svg>
-      </button>
-      <button class="cv-dbtn" id="cvModeBox" onclick="cvMode('box')" title="框选 (B)">
-        <svg viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/></svg>
-      </button>
-      <i class="cv-sep"></i>
-      <span class="cv-zoom" id="cvZoom" onclick="cvFit()" title="点击适应窗口">62%</span>
-    </div>
-    <div class="cv-mini" id="cvMini" onclick="cvFit()" title="缩略图导航 · 点击适应窗口"></div>
-    <button class="cv-agent" onclick="cvToast('创作 Agent：画布内对话式编排还在内测')">✦ 创作 Agent</button>
-    <aside class="cv-drawer" id="cvDrawer">
-      <div class="cv-dhead"><b id="cvDTitle">节点</b><button class="cv-x" onclick="cvCloseDrawer()">✕</button></div>
-      <div class="cv-dbody" id="cvDBody"></div>
-      <div class="cv-dfoot" id="cvDFoot"></div>
-    </aside>
-  </div>
-</section>
-
 <section id="flowView">
   <div class="flow-wrap">
     <div class="flow-top">
@@ -3164,14 +3089,14 @@ function quickGen(){
   if(t) homeGenerate(); else { const p=$('homePrompt'); if(p) p.focus(); }
 }
 
-const NAV_VIEW={navHome:'homeView',navGen:'genView',navCanvas:'canvasView',navFlow:'flowView',navDocs:'docsView',navUpdates:'updatesView',navShare:'shareView',navAI:'aiView'};
+const NAV_VIEW={navHome:'homeView',navGen:'genView',navFlow:'flowView',navDocs:'docsView',navUpdates:'updatesView',navShare:'shareView',navAI:'aiView'};
 function hideAllPages(keepId){
-  ['homeView','genView','flowView','docsView','updatesView','shareView','aiView','canvasView'].forEach(id=>{
+  ['homeView','genView','flowView','docsView','updatesView','shareView','aiView'].forEach(id=>{
     const e=$(id); if(e && id!==keepId) e.classList.remove('show');
   });
 }
 function setNav(id){
-  ['navHome','navLib','navShare','navGen','navFlow','navDocs','navUpdates','navAI'].forEach(k=>{ const e=$(k); if(e) e.classList.remove('active'); });
+  ['navHome','navLib','navShare','navGen','navFlow','navDocs','navUpdates','navAI','navCanvas'].forEach(k=>{ const e=$(k); if(e) e.classList.remove('active'); });
   const e=$(id); if(e) e.classList.add('active');
   // 页面互斥：一次只允许一个全屏页出现，避免切换时旧页（含资产库）闪一下再回来
   hideAllPages(NAV_VIEW[id] || null);
@@ -4334,6 +4259,7 @@ function setSplit(on){
 function openGenSplit(){
   openGenView();
   setSplit(true);
+  if(typeof genTab==='function') genTab('gen');
   if($('drawerTitle')) $('drawerTitle').textContent='新建生成';
   syncDurUI();
 }
@@ -4847,56 +4773,74 @@ async function doLibShare(){
   }
 }
 
-/* ==================== 画布（测试版） ==================== */
+/* ==================== 画布（测试版）：生成页里的子视图 ==================== */
 const CV_KIND={asset:'资产',script:'脚本',keyframe:'定帧',video:'视频',edit:'剪辑',audio:'配乐'};
 const CV_ST={idle:'待生成',queued:'排队中',running:'生成中',done:'已完成',error:'失败'};
-let CV={data:null,scale:.62,x:0,y:0,sel:null,drag:null,mode:'select',timer:null,saveT:null};
+let CV={data:null,scale:.62,x:0,y:0,sel:null,drag:null,timer:null,saveT:null,tab:'gen'};
 const cvEsc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function cvToast(m,err){ try{ toast(m,!err); }catch(e){ console.log('[canvas]',m); } }
 
+/* ---------- 生成页里的两个子视图 ---------- */
+function genTab(t){
+  CV.tab=t||'gen';
+  const on=CV.tab==='canvas';
+  const box=$('genCanvas'); if(!box) return;
+  box.classList.toggle('show',on);
+  const th=$('genThread'), cp=document.querySelector('#genView .gen-compose');
+  if(th) th.style.display=on?'none':'';
+  if(cp) cp.style.display=on?'none':'';
+  document.querySelectorAll('#genTabSw .ms').forEach(b=>b.classList.toggle('on',b.dataset.t===CV.tab));
+  if(on){
+    if(!CV.data) cvLoad(); else { cvRender(); cvFit(); cvStartPoll(); }
+  }
+}
 function openCanvas(){
   if(typeof setSplit==='function') setSplit(false);
-  ['homeView','genView','flowView','docsView','updatesView','shareView','aiView'].forEach(id=>{ const e=$(id); if(e) e.classList.remove('show'); });
-  if(typeof genTimer!=='undefined' && genTimer){ clearInterval(genTimer); genTimer=null; }
-  if(typeof shareTimer!=='undefined' && shareTimer){ clearInterval(shareTimer); shareTimer=null; }
-  if($('composer')) $('composer').style.display='none';
-  $('canvasView').classList.add('show');
-  setNav('navCanvas');
-  if(!CV.data) cvLoad(); else { cvRender(); cvStartPoll(); }
+  openGenView();
+  genTab('canvas');
+  ['navHome','navLib','navShare','navGen','navFlow','navDocs','navUpdates','navAI','navCanvas']
+    .forEach(k=>{ const e=$(k); if(e) e.classList.toggle('active',k==='navCanvas'); });
 }
-function cvCloseCanvas(){ openHome(); }
 
 async function cvLoad(){
   try{
     const r=await fetch('/api/canvas'); const j=await r.json();
     if(!j.ok) throw new Error(j.error||'未知错误');
     CV.data=j;
-    if(j.params) $('cvMeta').textContent=(j.params.aspect||'').replace(/ \(.*\)/,'')+' · '+j.params.megapixels+'MP';
+    const p=j.params||{}, wf=j.wf_map||{};
+    const im=wf.image||{}, vd=wf.video||{};
+    if($('cvMeta')) $('cvMeta').textContent=(p.aspect||'16:9').replace(/ \(.*\)/,'')+' · '+(p.megapixels||0.4)+'MP'
+      +(vd.duration_sec?' · '+vd.duration_sec+'s':'');
     cvRender(); cvFit(); cvStartPoll();
+    if(!im.ok||!vd.ok) cvToast('工作流未就绪：'+(im.file||'')+' / '+(vd.file||''),true);
   }catch(e){ cvToast('画布加载失败：'+e.message,true); }
 }
 
 /* ---------- 渲染 ---------- */
 function cvRender(){
   const d=CV.data; if(!d) return;
-  // 层标题 + 预算
-  const lay=d.layers.map(L=>{
+  // 顶部预算条
+  const bar=d.layers.map(L=>{
+    const st=L.state==='high'?'high':(L.state==='low'?'low':'ok');
+    const txt=L.state==='high'?'超预算':(L.state==='low'?'偏少':'达标');
+    return `<span class="cv-layer" title="${cvEsc(L.constraint)}"><b>${L.id}</b><u>${cvEsc(L.name)}</u>
+      <span>${L.used}/${L.budget[0]}–${L.budget[1]}</span><i class="st ${st}">${txt}</i></span>`;
+  }).join('');
+  if($('cvLayers')) $('cvLayers').innerHTML=bar;
+
+  // 画布上的层标签
+  const tabs=d.layers.map(L=>{
     const ns=d.nodes.filter(n=>n.layer===L.id);
     if(!ns.length) return '';
     const minX=Math.min(...ns.map(n=>n.x)), minY=Math.min(...ns.map(n=>n.y));
-    const st=L.state==='high'?'high':(L.state==='low'?'low':'ok');
-    const txt=L.state==='high'?'超预算':(L.state==='low'?'偏少':'达标');
-    return `<div class="cv-layer" style="left:${minX}px;top:${minY-36}px" title="${cvEsc(L.constraint)}">
-      <b>${L.id} ${L.name}</b><u>${L.en}</u>
-      <span>${L.used}/${L.budget[0]}–${L.budget[1]}</span>
-      <span class="st ${st}">${txt}</span></div>`;
+    return `<div class="cv-layer-tab" style="left:${minX}px;top:${minY-32}px">${L.id} · ${cvEsc(L.name)}</div>`;
   }).join('');
-  $('cvLayers').innerHTML=lay;
+  if($('cvLayerTabs')) $('cvLayerTabs').innerHTML=tabs;
 
   // 节点
   $('cvNodes').innerHTML=d.nodes.map(n=>{
     let thumb='';
-    const f=(n.files||[]).find(x=>/\.(png|jpe?g|webp|jpg)$/i.test(x.filename||''));
+    const f=(n.files||[]).find(x=>/\.(png|jpe?g|webp)$/i.test(x.filename||''));
     if(f) thumb=`<img src="${imgUrl(f,true)}" alt="" loading="lazy" decoding="async">`;
     else if((n.files||[]).length) thumb=`<div class="cv-ph">🎬 ${cvEsc((n.files[0].filename||'').slice(0,20))}</div>`;
     else if(n.kind==='edit') thumb=`<div class="cv-ph">时间线占位<br>${cvEsc(n.sub||'')}</div>`;
@@ -4908,13 +4852,13 @@ function cvRender(){
         style="left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px">
       <div class="cv-nhead">
         <span class="cv-ntitle" title="${cvEsc(n.title)}">${cvEsc(n.title)}</span>
-        ${n.badge?`<span style="font-size:9.5px;color:#9a9aa6">${cvEsc(n.badge)}</span>`:''}
+        ${n.badge?`<span style="font-size:9.5px;color:var(--dim)">${cvEsc(n.badge)}</span>`:''}
       </div>
       <div class="cv-thumb">${thumb}${n.simulated?'<span class="cv-badge">模拟</span>':''}</div>
       <div class="cv-nfoot">
         <i class="cv-st ${n.status||'idle'}"></i>
         <span>${CV_ST[n.status||'idle']||n.status}</span>
-        ${n.kind==='video'?'<span style="color:#b5b5c0">5s</span>':''}
+        ${n.kind==='video'?'<span style="color:var(--dim)">5s</span>':''}
         ${canRun?`<button class="cv-run" data-run="${n.id}">${n.kind==='edit'||n.kind==='audio'?'预览':'生成'}</button>`:''}
       </div>
     </div>`;
@@ -4927,50 +4871,34 @@ function cvRender(){
     const x1=a.x+a.w, y1=a.y+a.h/2, x2=b.x, y2=b.y+b.h/2;
     const dx=Math.max(50,Math.abs(x2-x1)*0.45);
     const flow=(a.status==='running'||b.status==='running')?' flow':'';
-    const cls='k-'+(l.kind||'data')+flow;
-    return `<path class="${cls}" d="M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}"/>`;
+    return `<path class="${flow.trim()}" d="M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}"/>`;
   }).join('');
-
-  cvMini();
-}
-
-function cvMini(){
-  const d=CV.data; if(!d||!d.nodes.length) return;
-  const xs=d.nodes.map(n=>n.x), ys=d.nodes.map(n=>n.y);
-  const x0=Math.min(...xs), y0=Math.min(...ys);
-  const x1=Math.max(...d.nodes.map(n=>n.x+n.w)), y1=Math.max(...d.nodes.map(n=>n.y+n.h));
-  const W=154, H=98, s=Math.min(W/(x1-x0+80),H/(y1-y0+80));
-  const items=d.nodes.map(n=>`<i style="left:${(n.x-x0)*s+8}px;top:${(n.y-y0)*s+8}px;
-    width:${Math.max(2,n.w*s)}px;height:${Math.max(2,n.h*s)}px;
-    background:${n.layer==='L2'?'#cfd9ee':n.layer==='L3'?'#d8d2ea':n.layer==='L0'?'#e2e2ea':'#dcdce6'}"></i>`).join('');
-  const st=$('cvStage').getBoundingClientRect();
-  const vx=(-CV.x/CV.scale-x0)*s+8, vy=(-CV.y/CV.scale-y0)*s+8;
-  const vw=Math.min(W,st.width/CV.scale*s), vh=Math.min(H,st.height/CV.scale*s);
-  $('cvMini').innerHTML=items+`<span class="vp" style="left:${vx}px;top:${vy}px;width:${vw}px;height:${vh}px"></span>`;
 }
 
 /* ---------- 视图变换 ---------- */
 function cvApply(){
-  const w=$('cvWorld');
-  w.style.transform=`translate(${CV.x}px,${CV.y}px) scale(${CV.scale})`;
-  $('cvZoom').textContent=Math.round(CV.scale*100)+'%';
-  cvMini();
+  $('cvWorld').style.transform=`translate(${CV.x}px,${CV.y}px) scale(${CV.scale})`;
+  if($('cvZoom')) $('cvZoom').textContent=Math.round(CV.scale*100)+'%';
 }
 function cvFit(){
   const d=CV.data; if(!d||!d.nodes.length) return;
   const st=$('cvStage').getBoundingClientRect();
-  const x0=Math.min(...d.nodes.map(n=>n.x))-70, y0=Math.min(...d.nodes.map(n=>n.y))-80;
+  if(!st.width) return;
+  const x0=Math.min(...d.nodes.map(n=>n.x))-70, y0=Math.min(...d.nodes.map(n=>n.y))-70;
   const x1=Math.max(...d.nodes.map(n=>n.x+n.w))+40, y1=Math.max(...d.nodes.map(n=>n.y+n.h))+40;
-  const s=Math.min((st.width-40)/(x1-x0),(st.height-40)/(y1-y0),1.1);
+  const s=Math.min((st.width-36)/(x1-x0),(st.height-36)/(y1-y0),1.05);
   CV.scale=Math.max(.15,s);
   CV.x=(st.width-(x1-x0)*CV.scale)/2-x0*CV.scale;
   CV.y=(st.height-(y1-y0)*CV.scale)/2-y0*CV.scale;
   cvApply();
 }
-function cvMode(m){
-  CV.mode=m;
-  ['select','link','box'].forEach(k=>{ const b=$('cvMode'+k[0].toUpperCase()+k.slice(1)); if(b) b.classList.toggle('on',k===m); });
-  if(m!=='select') cvToast(m==='link'?'连线模式：测试版请用拖动节点调整布局':'框选模式：测试版暂未启用');
+function cvZoomBy(dir){
+  const st=$('cvStage').getBoundingClientRect();
+  const mx=st.width/2, my=st.height/2;
+  const wx=(mx-CV.x)/CV.scale, wy=(my-CV.y)/CV.scale;
+  CV.scale=Math.min(1.6,Math.max(.15,CV.scale*(dir>0?1.18:1/1.18)));
+  CV.x=mx-wx*CV.scale; CV.y=my-wy*CV.scale;
+  cvApply();
 }
 
 /* ---------- 交互 ---------- */
@@ -5012,10 +4940,10 @@ function cvEvtBind(){
     const d=CV.drag; CV.drag=null;
     $('cvStage').classList.remove('panning');
     if(d.el) d.el.classList.remove('dragging');
-    cvMini();
-    if(d.type==='node') cvSavePos();
+    if(d.type==='node'){ cvRender(); cvSavePos(); }
   });
   stage.addEventListener('wheel',e=>{
+    if(!$('genCanvas').classList.contains('show')) return;
     e.preventDefault();
     const rect=stage.getBoundingClientRect();
     const mx=e.clientX-rect.left, my=e.clientY-rect.top;
@@ -5033,12 +4961,12 @@ function cvEvtBind(){
     if(nd) cvSelect(nd.dataset.id);
   });
   window.addEventListener('keydown',e=>{
-    if(!$('canvasView').classList.contains('show')) return;
+    const box=$('genCanvas');
+    if(!box||!box.classList.contains('show')) return;
     if(e.key==='Escape'){ cvCloseDrawer(); cvSelect(null); }
-    if(e.key==='v'||e.key==='V') cvMode('select');
-    if(e.key==='f'||e.key==='F') cvFit();
-    if((e.key==='Backspace'||e.key==='Delete') && CV.sel && document.activeElement.tagName!=='TEXTAREA') e.preventDefault();
+    if(e.key==='f'||e.key==='F'){ if(document.activeElement.tagName!=='TEXTAREA') cvFit(); }
   });
+  window.addEventListener('resize',()=>{ if($('genCanvas').classList.contains('show')) cvFit(); });
 }
 
 function cvSavePos(){
@@ -5067,7 +4995,7 @@ function cvDrawer(){
   const imgs=(n.imgs||[]);
   const refs=Array.from({length:4},(_,i)=>{
     const name=imgs[i];
-    return name?`<div class="cv-ref filled" title="${cvEsc(name)}" onclick="cvDropRef(${i})"><span style="font-size:9px;color:#8a8a96;padding:2px;text-align:center;word-break:break-all">${cvEsc(name.slice(-10))}</span></div>`
+    return name?`<div class="cv-ref filled" title="${cvEsc(name)}" onclick="cvDropRef(${i})"><span style="font-size:9px;color:var(--dim);padding:2px;text-align:center;word-break:break-all">${cvEsc(String(name).slice(-10))}</span></div>`
                :`<div class="cv-ref" onclick="cvPickRef()" title="上传参考图">＋</div>`;
   }).join('');
   const budget=`${L.id||''} ${L.name||''} 预算 ${(L.budget||[0,0])[0]}–${(L.budget||[0,0])[1]} · 现用 ${L.used||0}`;
@@ -5078,8 +5006,20 @@ function cvDrawer(){
       <div class="cv-kv"><span>类型</span><b>${CV_KIND[n.kind]||n.kind}</b></div>
       <div class="cv-kv"><span>状态</span><b>${CV_ST[n.status||'idle']||n.status}</b></div>
       <div class="cv-kv"><span>预算</span><b style="font-weight:500">${budget}</b></div>
-      ${n.sub?`<div class="cv-kv"><span>说明</span><b style="font-weight:500;text-align:right;max-width:190px">${cvEsc(n.sub)}</b></div>`:''}
+      ${n.sub?`<div class="cv-kv"><span>说明</span><b style="font-weight:500">${cvEsc(n.sub)}</b></div>`:''}
     </div>`;
+
+  // 对应工作流（与 ComfyUI 上同名文件一一对应）
+  const wfAll=CV.data.wf_map||{};
+  const wf=wfAll[n.kind==='video'?'video':(n.kind==='keyframe'?'image':null)];
+  if(wf){
+    const k=wf.nodes||{};
+    body+=`<div><div class="cv-sec">对应工作流</div>
+      <div class="cv-wf"><b>${cvEsc(wf.file)}</b><br>
+      提示词 #${k.prompt||'—'} · 参考图 #${k.ref||'—'} · 尺寸 #${k.size||'—'}${k.duration?' · 时长 #'+k.duration:''} · 采样 #${k.sampler||'—'} · 输出 #${k.save||'—'}<br>
+      规格 ${(wf.aspect||'').replace(/ \(.*\)/,'')} / ${wf.megapixels}MP${wf.duration_sec?' / '+wf.duration_sec+'s':''}，ComfyUI 里同名文件可直接打开跑。</div></div>`;
+  }
+
   if(n.kind!=='asset'&&n.kind!=='script'){
     body+=`<div><div class="cv-sec">提示词</div>
       <textarea id="cvPrompt" placeholder="这个节点的提示词">${cvEsc(n.prompt||'')}</textarea></div>`;
@@ -5087,16 +5027,22 @@ function cvDrawer(){
   if(n.kind==='keyframe'||n.kind==='video'||n.kind==='asset'){
     const inh=(CV.data.nodes||[]).filter(x=>x.layer==='L0'&&(x.imgs||[]).length)
       .flatMap(x=>(x.imgs||[])).slice(0,4);
+    const upId=((CV.data.links||[]).find(l=>l.to===n.id)||{}).from;
+    const up=(CV.data.nodes||[]).find(x=>x.id===upId);
+    const upTxt=(n.kind==='video'&&up&&(up.files||[]).length)
+      ? `<div style="font-size:10px;color:var(--muted);margin-top:3px">首帧取上游：${cvEsc(up.title)}（${cvEsc((up.files[0].filename||''))}）</div>`
+      : '';
     body+=`<div><div class="cv-sec">参考图（ComfyUI input）</div><div class="cv-refs">${refs}</div>
-      <div style="font-size:10px;color:#a0a0ac;margin-top:5px">定帧首位参考固定为产品多视角图；视频首参取上游定帧成品。</div>
-      <div style="font-size:10px;color:#8a8a96;margin-top:3px">继承 L0：${inh.length?cvEsc(inh.map(x=>String(x).slice(0,16)).join('、')):'未挂产品图'}</div></div>`;
+      <div style="font-size:10px;color:var(--dim);margin-top:5px">定帧首位参考固定为产品多视角图；视频首参取上游定帧成品。</div>
+      ${upTxt}
+      <div style="font-size:10px;color:var(--muted);margin-top:3px">继承 L0：${inh.length?cvEsc(inh.map(x=>String(x).slice(0,16)).join('、')):'未挂产品图'}</div></div>`;
   }
   if(n.kind==='edit'||n.kind==='audio'){
     body+=`<div class="cv-sim">这一层在 ComfyUI 侧没有对应节点：点击运行只做本地时间线占位，不会真的出片或出声。${n.kind==='audio'?'配乐结构：BPM 110–115，2.3s 冲击点对齐第一个剪辑点。':''}</div>`;
   }
   if(n.error) body+=`<div class="cv-note">${cvEsc(n.error)}</div>`;
   if(n.files&&n.files.length){
-    body+=`<div><div class="cv-sec">产出</div><div style="font-size:11px;color:#5a5a66;line-height:1.7">${n.files.map(f=>cvEsc(f.filename)).join('<br>')}</div></div>`;
+    body+=`<div><div class="cv-sec">产出</div><div style="font-size:11px;color:var(--muted);line-height:1.7">${n.files.map(f=>cvEsc(f.filename)).join('<br>')}</div></div>`;
   }
   $('cvDBody').innerHTML=body;
   $('cvDFoot').innerHTML=`<button class="cv-btn" onclick="cvCloseDrawer()">关闭</button>
@@ -5159,7 +5105,7 @@ async function cvRun(id,btn){
 function cvStartPoll(){
   if(CV.timer) return;
   CV.timer=setInterval(async()=>{
-    if(!$('canvasView').classList.contains('show')) return;
+    if(!$('genCanvas').classList.contains('show')) return;
     const busy=(CV.data.nodes||[]).some(n=>n.status==='queued'||n.status==='running');
     if(!busy){ clearInterval(CV.timer); CV.timer=null; return; }
     if(CV.drag) return;
@@ -5182,38 +5128,12 @@ function cvStartPoll(){
 }
 
 /* ---------- 其它入口 ---------- */
-function cvRail(k){
-  if(k==='nodes'){ cvFit(); cvToast('已适应窗口：L0–L5 共 '+(CV.data?CV.data.nodes.length:0)+' 个节点'); }
-  else if(k==='lib'){ showLibrary(); }
-  else if(k==='square'){ cvToast('素材广场：测试版暂用资产库（L0 资产层）代替'); }
-  else if(k==='add'){ cvToast('添加节点：测试版固定六层模板，节点类型由层预算决定'); }
-  else if(k==='all'){ cvToast('全部功能：画布为「生成」的子功能，测试版仅开放 L0–L5 模板'); }
-  else if(k==='editor'){ cvToast('剪辑器：L4 时间线预览待接入（当前为占位）'); }
-}
-function cvTab(el){
-  document.querySelectorAll('#canvasView .cv-tab').forEach(t=>t.classList.toggle('on',t===el));
-  if(el.dataset.tab!=='canvas') cvToast('测试版仅开放「画布」视图，资产/团队空间未接入');
-}
-function cvPublish(){
-  if(!CV.data) return;
-  const blob=new Blob([JSON.stringify(CV.data,null,1)],{type:'application/json'});
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob); a.download='canvas-tvc-'+Date.now()+'.json'; a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href),3000);
-  cvToast('已导出画布 JSON（发布通道待接入）');
-}
 async function cvReset(){
   if(!confirm('重置画布会丢弃当前节点位置、提示词与参考图，回到六层模板，继续？')) return;
   await fetch('/api/canvas/reset',{method:'POST'});
   CV.sel=null; cvCloseDrawer(); await cvLoad(); cvToast('已重置为六层模板');
 }
 
-// 顶部悬浮能力 chips
-(function(){
-  const list=['深度动作捕捉','高清','去字幕','片段重拍','分离音视频','逐帧拉片','多语种配音','更多'];
-  const box=$('cvChips');
-  if(box) box.innerHTML=list.map(t=>`<span class="cv-chip" onclick="cvToast('「${t}」在画布测试版未接入 ComfyUI 节点')">${t}</span>`).join('');
-})();
 cvEvtBind();
 
 setMode('single'); syncMpLabel(); updateQuickEst(); applyViewMode();

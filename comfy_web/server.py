@@ -2293,6 +2293,9 @@ CANVAS_ASPECT = "16:9 (Widescreen)"
 CANVAS_MP = 0.4
 CANVAS_DURATION = 5
 CANVAS_SAVE_CLASS = ("SaveImage", "SaveVideo", "VHS_VideoCombine")
+# 一键全跑的后台接力状态（L2 → L3 → L4/L5）
+_AUTOCHAIN = {"on": False, "stage": "idle", "error": ""}
+_AUTOCHAIN_LOCK = threading.Lock()
 
 
 def _canvas_wf_meta():
@@ -2442,14 +2445,117 @@ def _canvas_public():
             "nodes": nodes, "links": data["links"],
             "workflows": {"image": CANVAS_IMAGE_WF, "video": CANVAS_VIDEO_WF},
             "wf_map": _canvas_wf_meta(),
+            "autochain": dict(_AUTOCHAIN),
             "params": {"aspect": CANVAS_ASPECT, "megapixels": CANVAS_MP,
                        "duration": CANVAS_DURATION}}
 
 
-def canvas_run(nid):
+def _canvas_wait_idle(layer, kinds, timeout=7200, poll=4):
+    """等某一层的图/视频都跑完（done / failed 都算结束）。"""
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        nodes = CANVAS.get()["nodes"]
+        left = [n for n in nodes if n.get("layer") == layer
+                and n.get("kind") in kinds
+                and n.get("status") not in ("done", "failed", None)]
+        if not left:
+            return True
+        time.sleep(poll)
+    return False
+
+
+def _canvas_submit_layer(layer, kinds):
+    out, errs = [], []
+    for n in CANVAS.get()["nodes"]:
+        if n.get("layer") != layer or n.get("kind") not in kinds:
+            continue
+        if n.get("status") in ("done", "queued", "running"):
+            continue
+        try:
+            canvas_run(n["id"], force=True)
+            out.append(n["id"])
+        except ComfyError as e:
+            errs.append({"id": n["id"], "error": str(e)})
+    return out, errs
+
+
+def canvas_run_all(force=False):
+    """一键全跑：L2 定帧 → 等跑完 → L3 视频 → 等跑完 → L4/L5 时间线占位。"""
+    with _AUTOCHAIN_LOCK:
+        if _AUTOCHAIN["on"]:
+            return {"ok": True, "already": True, "stage": _AUTOCHAIN["stage"]}
+        _AUTOCHAIN["on"] = True
+        _AUTOCHAIN["stage"] = "L2"
+    first = canvas_run_batch("L2", force=force)
+
+    def worker():
+        try:
+            if _canvas_wait_idle("L2", ("keyframe",)):
+                _AUTOCHAIN["stage"] = "L3"
+                _canvas_submit_layer("L3", ("video",))
+                if _canvas_wait_idle("L3", ("video",)):
+                    _AUTOCHAIN["stage"] = "L4/L5"
+                    for nid in ("e_v1", "e_v2", "e_final", "m_bgm", "m_sync"):
+                        try:
+                            canvas_run(nid, force=True)
+                        except ComfyError:
+                            pass
+            _AUTOCHAIN["stage"] = "done"
+        except Exception as e:  # 后台线程不能把异常抛给前端
+            _AUTOCHAIN["error"] = str(e)
+            _AUTOCHAIN["stage"] = "error"
+        finally:
+            _AUTOCHAIN["on"] = False
+
+    threading.Thread(target=worker, daemon=True).start()
+    return {"ok": True, "submitted": first.get("submitted", []),
+            "failed": first.get("failed", []), "autochain": True}
+
+
+def canvas_run_batch(layer=None, force=False):
+    """整层跑：先 L2 定帧，全部完成后才轮到 L3 视频（视频要拿上游成品当首帧）。"""
+    data = CANVAS.get()
+    nodes = data["nodes"]
+    order = [layer] if layer else ["L2", "L3"]
+    submitted, skipped, failed = [], [], []
+    for lay in order:
+        todo = [n for n in nodes if n.get("layer") == lay
+                and n.get("kind") in ("keyframe", "video")]
+        if not todo:
+            continue
+        if lay == "L3":
+            left = [n for n in nodes if n.get("layer") == "L2"
+                    and n.get("kind") == "keyframe" and n.get("status") != "done"]
+            if left and not force:
+                skipped.append({"layer": lay, "reason": "L2 还有 %d 个定帧没完成" % len(left)})
+                break
+        for n in todo:
+            if n.get("status") in ("queued", "running"):
+                skipped.append({"id": n["id"], "reason": "正在跑"})
+                continue
+            if n.get("status") == "done" and not force:
+                skipped.append({"id": n["id"], "reason": "已完成"})
+                continue
+            try:
+                canvas_run(n["id"], force=force)
+                submitted.append(n["id"])
+            except ComfyError as e:
+                failed.append({"id": n["id"], "error": str(e)})
+        if lay == "L2":
+            left = [n for n in nodes if n.get("layer") == "L2"
+                    and n.get("kind") == "keyframe" and n.get("status") != "done"]
+            if left and not force:
+                skipped.append({"layer": "L3", "reason": "等 L2 定帧跑完再提交视频"})
+                break
+    return {"ok": True, "submitted": submitted, "skipped": skipped, "failed": failed}
+
+
+def canvas_run(nid, force=False):
     n = _canvas_node(nid)
     if not n:
         raise ComfyError(404, "节点不存在：%s" % nid)
+    if n.get("status") in ("queued", "running"):
+        raise ComfyError(400, "节点正在生成中，先等它跑完")
     kind = n.get("kind")
     if kind in ("asset", "script"):
         raise ComfyError(400, "资产层与脚本层不生成，只作为参考输入")
@@ -3213,6 +3319,20 @@ class Handler(BaseHTTPRequestHandler):
                 p = self._payload()
                 try:
                     return self._json(canvas_run(p.get("id") or ""))
+                except ComfyError as e:
+                    return self._json({"ok": False, "error": str(e)}, 400)
+
+            if path == "/api/canvas/run-batch":
+                p = self._payload()
+                try:
+                    return self._json(canvas_run_batch(p.get("layer"), bool(p.get("force"))))
+                except ComfyError as e:
+                    return self._json({"ok": False, "error": str(e)}, 400)
+
+            if path == "/api/canvas/run-all":
+                p = self._payload()
+                try:
+                    return self._json(canvas_run_all(bool(p.get("force"))))
                 except ComfyError as e:
                     return self._json({"ok": False, "error": str(e)}, 400)
 

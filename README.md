@@ -51,7 +51,11 @@
 
 - 测试规格固定 16:9 / 0.4MP（864×480），视频 5 秒；视频节点会自动把上游已完成的定帧下载后重传成 ComfyUI input 作首帧。
 - L4 剪辑 / L5 配乐在 ComfyUI 侧没有对应节点，只做本地时间线占位，节点上标「模拟」，不会假装出片或出声。
-- 数据存 `comfy_web/data/canvas.json`，接口：`GET /api/canvas`（含 `wf_map` 节点映射）、`POST /api/canvas/save|node|run|reset`。
+- 数据存 `comfy_web/data/canvas.json`，接口：`GET /api/canvas`（含 `wf_map` 节点映射与 `autochain` 接力状态）、`POST /api/canvas/save|node|run|run-batch|run-all|reset`。
+- 「▶ 全部运行」走 `POST /api/canvas/run-all`：先按序提交 L2 十二张定帧，后台线程轮询到全跑完再提交 L3 六个视频，最后补 L4 剪辑 / L5 配乐占位；`run-batch` 仍可按层单独跑。
+- 生成中高亮：`queued/running` 节点蓝色描边呼吸发光 + 底部扫描条 + 「生成中…/排队中」角标，连到热节点的连线变粗发蓝并流动；
+- 产出缩略图 hover 出现「⤢ 放大 / ⭳ 下载」，点图片或视频进 `#cvViewer` 查看器（滚轮缩放、拖动、适应、下载、Esc 关闭），视频节点缩略图用原生首帧。
+- 2026-12-07 全量实测：12 张定帧均 864×480（16:9 / 0.4MP），6 段视频均 864×480 / 5.17 s / 124 帧。
 - 生成这两支工作流的脚本是 `tools/make_canvas_wf.py`，改尺寸/时长后重跑即可。
 
 ## 目录

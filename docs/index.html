@@ -4953,8 +4953,9 @@ async function cvLoad(){
 /* ---------- 渲染 ---------- */
 function cvRender(){
   const d=CV.data; if(!d) return;
-  // 顶部预算条
-  const bar=d.layers.map(L=>{
+  // 顶部预算条（只显示这张画布真的用到的层，纯导入工作流的画布就只显 W）
+  const used=d.layers.filter(L=>(d.nodes||[]).some(n=>n.layer===L.id));
+  const bar=(used.length?used:d.layers).map(L=>{
     const st=L.state==='high'?'high':(L.state==='low'?'low':'ok');
     const txt=L.state==='high'?'超预算':(L.state==='low'?'偏少':'达标');
     return `<span class="cv-layer" title="${cvEsc(L.constraint)}"><b>${L.id}</b><u>${cvEsc(L.name)}</u>

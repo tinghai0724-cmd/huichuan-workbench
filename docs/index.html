@@ -1472,10 +1472,6 @@
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
       <span>生成</span>
     </div>
-    <div class="nav-item" id="navCanvas" onclick="openCanvas()" title="画布（测试版）· 生成页里的六层结构">
-      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="6" rx="1.4"/><rect x="13" y="3" width="8" height="6" rx="1.4"/><rect x="8" y="15" width="8" height="6" rx="1.4"/><path d="M7 9v3h10V9M12 12v3"/></svg>
-      <span>画布</span>
-    </div>
     <div class="nav-item" id="navFlow" onclick="showFlow()">
       <svg viewBox="0 0 24 24"><rect x="3" y="4" width="6" height="5" rx="1.4"/><rect x="15" y="4" width="6" height="5" rx="1.4"/><rect x="9" y="15" width="6" height="5" rx="1.4"/><path d="M6 9v3h12v-3M12 12v3"/></svg>
       <span>工作流</span>
@@ -3097,7 +3093,7 @@ function hideAllPages(keepId){
   });
 }
 function setNav(id){
-  ['navHome','navLib','navShare','navGen','navFlow','navDocs','navUpdates','navAI','navCanvas'].forEach(k=>{ const e=$(k); if(e) e.classList.remove('active'); });
+  ['navHome','navLib','navShare','navGen','navFlow','navDocs','navUpdates','navAI'].forEach(k=>{ const e=$(k); if(e) e.classList.remove('active'); });
   const e=$(id); if(e) e.classList.add('active');
   // 页面互斥：一次只允许一个全屏页出现，避免切换时旧页（含资产库）闪一下再回来
   hideAllPages(NAV_VIEW[id] || null);
@@ -4786,6 +4782,14 @@ function genTab(t){
   CV.tab=t||'gen';
   const on=CV.tab==='canvas';
   const box=$('genCanvas'); if(!box) return;
+  const gv=$('genView');
+  if(on && gv && gv.classList.contains('split')){          // 进画布先收起右侧抽屉，把宽度还给画布
+    CV.splitBefore=true;
+    if(typeof setSplit==='function') setSplit(false);
+  }else if(!on && CV.splitBefore){                          // 回到单图生成时还原
+    CV.splitBefore=false;
+    if(typeof setSplit==='function') setSplit(true);
+  }
   box.classList.toggle('show',on);
   const th=$('genThread'), cp=document.querySelector('#genView .gen-compose');
   if(th) th.style.display=on?'none':'';
@@ -4799,8 +4803,8 @@ function openCanvas(){
   if(typeof setSplit==='function') setSplit(false);
   openGenView();
   genTab('canvas');
-  ['navHome','navLib','navShare','navGen','navFlow','navDocs','navUpdates','navAI','navCanvas']
-    .forEach(k=>{ const e=$(k); if(e) e.classList.toggle('active',k==='navCanvas'); });
+  ['navHome','navLib','navShare','navGen','navFlow','navDocs','navUpdates','navAI']
+    .forEach(k=>{ const e=$(k); if(e) e.classList.toggle('active',k==='navGen'); });
 }
 
 async function cvLoad(){
